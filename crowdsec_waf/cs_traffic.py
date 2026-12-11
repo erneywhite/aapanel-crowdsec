@@ -441,6 +441,20 @@ def summary(site='', period='24h', db_path=None, now=None):
         db.close()
 
 
+def ip_activity(ip, db_path=None):
+    """Что этот IP делал на сайтах за время хранения статистики: по сайтам и классам."""
+    if not os.path.exists(db_path or DB_PATH):
+        return []
+    db = connect(db_path)
+    try:
+        rows = db.execute('SELECT site, cls, SUM(hits), SUM(errors), MIN(day), MAX(day), COUNT(DISTINCT day) '
+                          'FROM ips WHERE ip = ? GROUP BY site, cls ORDER BY SUM(hits) DESC', (ip,)).fetchall()
+    finally:
+        db.close()
+    return [{'site': s, 'cls': c, 'hits': h, 'errors': e, 'first': f, 'last': l, 'days': d}
+            for s, c, h, e, f, l, d in rows]
+
+
 # ---------------------------------------------------------------- таймер и ротация
 
 UNIT = 'crowdsec-waf-traffic'

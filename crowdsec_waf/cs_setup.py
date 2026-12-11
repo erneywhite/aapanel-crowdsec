@@ -25,6 +25,7 @@ if HERE not in sys.path:
 import cs_core as core  # noqa: E402
 import cs_nginx as nginx  # noqa: E402
 import cs_traffic as traffic  # noqa: E402
+import cs_rules as rules  # noqa: E402
 from cs_i18n import _  # noqa: E402
 
 KEY_URL = 'https://packagecloud.io/crowdsec/crowdsec/gpgkey'
@@ -49,7 +50,6 @@ exclude_regexps:
 labels:
   type: nginx
 '''
-APPSEC_ACQUIS = '/etc/crowdsec/acquis.d/aapanel-appsec.yaml'
 BASE_COLLECTIONS = ['crowdsecurity/linux', 'crowdsecurity/sshd', 'crowdsecurity/nginx',
                     'crowdsecurity/base-http-scenarios', 'crowdsecurity/http-cve',
                     'crowdsecurity/whitelist-good-actors']
@@ -78,14 +78,6 @@ def sh(cmd, timeout=600, check=True):
     if check and p.returncode != 0:
         raise StepError(_('Команда завершилась с кодом %d', p.returncode))
     return p.returncode
-
-
-def appsec_acquis_text(crs):
-    configs = ['crowdsecurity/appsec-default'] + (['crowdsecurity/crs'] if crs else [])
-    return ('# aaPanel CrowdSec WAF: AppSec component, the nginx bouncer forwards requests here\n'
-            'source: appsec\nlisten_addr: 127.0.0.1:7422\nappsec_configs:\n'
-            + ''.join('  - %s\n' % c for c in configs)
-            + 'labels:\n  type: appsec\n')
 
 
 # ---------------------------------------------------------------- шаги
@@ -176,17 +168,15 @@ def ensure_file(path, text):
 
 
 def configure_appsec(settings):
-    changed = False
+    """Коллекции AppSec и все файлы правил плагина (профили, исключения, appsec-config, acquis)."""
     if settings.get('appsec'):
-        changed |= ensure_collections(APPSEC_COLLECTIONS + ([CRS_COLLECTION] if settings.get('crs') else []))
-        changed |= ensure_file(APPSEC_ACQUIS, appsec_acquis_text(settings.get('crs')))
-    elif os.path.exists(APPSEC_ACQUIS):
-        os.remove(APPSEC_ACQUIS)
-        changed = True
-    return changed
+        ensure_collections(APPSEC_COLLECTIONS + ([CRS_COLLECTION] if settings.get('crs') else []))
+    say(_('Записываю правила плагина и проверяю их через crowdsec -t'))
+    rules.apply(rules.build_changes(settings), reload=False)
 
 
-def ensure_bouncer(appsec_url):
+def ensure_bouncer(settings):
+    appsec_url = nginx.APPSEC_URL if settings.get('appsec') else ''
     conf = nginx.bouncer_conf()
     key = conf.get('API_KEY', '')
     registered = set()
@@ -201,7 +191,7 @@ def ensure_bouncer(appsec_url):
         key = core.cscli(['bouncers', 'add', nginx.BOUNCER_NAME, '-o', 'raw']).strip()
         if not key or '\n' in key:
             raise StepError(_('cscli не выдал ключ баунсера'))
-    text = nginx.render_bouncer_conf(key, appsec_url)
+    text = nginx.render_bouncer_conf(key, appsec_url, rules.captcha_settings(settings))
     if core.read(nginx.BOUNCER_CONF) != text:
         os.makedirs(os.path.dirname(nginx.BOUNCER_CONF), exist_ok=True)
         core.write_atomic(nginx.BOUNCER_CONF, text, 0o600)
@@ -219,10 +209,10 @@ def connect_nginx(settings):
         say(_('В nginx нет модуля Lua: баунсер не подключаю. CrowdSec будет только находить атаки. '
               'Как добавить Lua, написано в README плагина.'))
         return False
-    changed = ensure_bouncer(nginx.APPSEC_URL if settings.get('appsec') else '')
+    changed = ensure_bouncer(settings)
     say(_('Копирую Lua-библиотеки в %s', nginx.LUA_HOME))
     nginx.deploy_lua(core.PLUGIN_DIR)
-    http = nginx.render_http_conf()
+    http = nginx.render_http_conf(rules.captcha_settings(settings)['enabled'])
     if core.read(nginx.HTTP_CONF) != http or changed:
         say(_('Подключаю баунсер к nginx: nginx -t и перезагрузка'))
         nginx.apply({nginx.HTTP_CONF: http})
@@ -303,7 +293,7 @@ def apply_appsec():
     sh(['systemctl', 'restart', 'crowdsec'], 180)
     wait_lapi()
     if os.path.exists(nginx.HTTP_CONF):
-        if ensure_bouncer(nginx.APPSEC_URL if settings.get('appsec') else ''):
+        if ensure_bouncer(settings):
             nginx.reload_nginx()
     say(_('AppSec включён') if settings.get('appsec') else _('AppSec выключен'))
 
@@ -326,6 +316,14 @@ def uninstall():
                     os.remove(path)
     if core.installed():
         core.run([core.CSCLI, 'bouncers', 'delete', nginx.BOUNCER_NAME], 60)
+        # правила плагина: исходные профили назад, свои исключения и appsec-config убираем
+        changes = {rules.PARSER: None, rules.APPSEC_CONFIG: None, rules.APPSEC_ACQUIS: None}
+        if os.path.exists(rules.PROFILES_ORIGINAL):
+            changes[rules.PROFILES] = core.read(rules.PROFILES_ORIGINAL)
+        try:
+            rules.apply(changes)
+        except core.CsError as e:
+            say(str(e))
     for path in (nginx.BOUNCER_CONF,):
         if os.path.exists(path):
             os.remove(path)

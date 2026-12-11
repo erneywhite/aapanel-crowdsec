@@ -101,6 +101,14 @@
 .csw-kv{display:grid;grid-template-columns:150px 1fr;gap:4px 12px}
 .csw-kv .k{color:var(--a-muted)}
 .csw-dlg{padding:16px 20px;font-size:13px;line-height:1.6}
+.csw-ipl{cursor:pointer;color:var(--a-text-strong);border-bottom:1px dashed var(--a-muted)}
+.csw-ipl:hover{color:var(--a-accent);border-bottom-color:var(--a-accent)}
+.csw-form{display:grid;grid-template-columns:200px 1fr;gap:10px 14px;align-items:center;max-width:760px}
+.csw-form .k{color:var(--a-muted)}
+.csw-form .hint{grid-column:2;color:var(--a-muted);font-size:12px;margin-top:-6px}
+.csw-steps{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.csw-steps .csw-input{width:80px}
+.csw-dlg h4{margin:16px 0 6px;font-size:13px}
 /* Трафик: цвета классов проверены валидатором палитры (светлая и тёмная тема отдельно) */
 .csw{--c-human:#257de0;--c-bot:#f47230;--c-service:#00b894}
 html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
@@ -170,6 +178,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       <button class="on" data-sub="sites">Сайты</button>
       <button data-sub="bans">Блокировки<span class="cnt csw-dec-cnt" style="display:none"></span></button>
       <button data-sub="allow">Белый список</button>
+      <button data-sub="exclusions">Исключения</button>
+      <button data-sub="policy">Сроки и капча</button>
     </div>
     <div class="csw-panes">
       <div class="csw-sub on" data-sub="sites">
@@ -208,6 +218,25 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
           <button class="csw-btn" data-act="allow-mine" id="csw-allow-mine" style="display:none"></button>
         </div>
         <div id="csw-allow"><div class="csw-empty">Загрузка…</div></div>
+      </div>
+      <div class="csw-sub" data-sub="exclusions">
+        <div class="csw-note">Исключения нужны против ложных срабатываний. Запросы, которые подходят под исключение, не учитываются в сценариях по логам и не проверяются AppSec. Достаточно указать что-то одно: сайт, начало пути или часть User-Agent; заполненные поля должны совпасть все сразу.</div>
+        <div class="csw-bar">
+          <select class="csw-input" id="csw-ex-site" style="width:auto;max-width:220px"><option value="">Все сайты</option></select>
+          <input class="csw-input" id="csw-ex-path" placeholder="Путь начинается с, например /wp-admin/admin-ajax.php" maxlength="200" style="width:300px">
+          <input class="csw-input" id="csw-ex-ua" placeholder="User-Agent содержит" maxlength="200" style="width:180px">
+          <select class="csw-input" id="csw-ex-target" style="width:auto">
+            <option value="both">логи и AppSec</option>
+            <option value="logs">только логи</option>
+            <option value="appsec">только AppSec</option>
+          </select>
+          <input class="csw-input" id="csw-ex-comment" placeholder="Комментарий" maxlength="100" style="width:160px">
+          <button class="csw-btn main" data-act="ex-add">Добавить</button>
+        </div>
+        <div id="csw-excl"><div class="csw-empty">Загрузка…</div></div>
+      </div>
+      <div class="csw-sub" data-sub="policy">
+        <div id="csw-policy"><div class="csw-empty">Загрузка…</div></div>
       </div>
     </div>
   </section>
@@ -569,6 +598,62 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Перезапуск CrowdSec займёт несколько секунд. Продолжить?': 'Restarting CrowdSec takes a few seconds. Continue?',
     'Продолжить': 'Continue',
     'Трафик': 'Traffic',
+    'Исключения': 'Exclusions',
+    'Сроки и капча': 'Durations and captcha',
+    'Исключения нужны против ложных срабатываний. Запросы, которые подходят под исключение, не учитываются в сценариях по логам и не проверяются AppSec. Достаточно указать что-то одно: сайт, начало пути или часть User-Agent; заполненные поля должны совпасть все сразу.':
+      'Exclusions fight false positives. Requests that match an exclusion are not counted by log scenarios and are not checked by AppSec. One field is enough: a site, a path prefix or part of the User-Agent; all filled fields must match at once.',
+    'Путь начинается с, например /wp-admin/admin-ajax.php': 'Path starts with, for example /wp-admin/admin-ajax.php',
+    'User-Agent содержит': 'User-Agent contains',
+    'логи и AppSec': 'logs and AppSec',
+    'только логи': 'logs only',
+    'только AppSec': 'AppSec only',
+    'Исключений нет': 'No exclusions',
+    'Путь': 'Path',
+    'Где действует': 'Applies to',
+    'все сайты': 'all sites',
+    '{n} ч': '{n} h',
+    'Сроки банов': 'Ban durations',
+    'Срок бана': 'Ban duration',
+    'Прогрессивные баны': 'Progressive bans',
+    'кто попался снова, сидит дольше': 'repeat offenders stay banned longer',
+    'Ступени': 'Steps',
+    'Первый бан даёт первую ступень, второй вторую и так далее; дальше остаётся последняя. Работает только при включённых прогрессивных банах.':
+      'The first ban uses the first step, the second ban the second one and so on; after that the last step stays. Works only with progressive bans on.',
+    'Сохранить': 'Save',
+    'Капча вместо бана': 'Captcha instead of a ban',
+    'Атакующим по HTTP показывается капча, а не 403: живой человек, случайно попавший под правило, пройдёт. Кто не решает капчу и попадается больше трёх раз за сутки, получает обычный бан. Атаки на SSH и блокировки AppSec остаются банами.':
+      'HTTP attackers see a captcha instead of a 403: a real person who tripped a rule by accident gets through. Whoever does not solve it and is caught more than three times a day gets a regular ban. SSH attacks and AppSec blocks stay bans.',
+    'Капча': 'Captcha',
+    'включить': 'turn on',
+    'Сервис': 'Service',
+    'Ключ сайта': 'Site key',
+    'Секретный ключ': 'Secret key',
+    'сохранён, оставьте пустым, чтобы не менять': 'saved, leave empty to keep it',
+    'Ключи выдаёт сам сервис капчи: в Cloudflare это раздел Turnstile, бесплатно.': 'The captcha service issues the keys: in Cloudflare it is the Turnstile section, free of charge.',
+    'Подробнее': 'Details',
+    'до {t}': 'until {t}',
+    'в белом списке': 'allowlisted',
+    'Сеть': 'Network',
+    'Сейчас не заблокирован': 'Not banned right now',
+    'Установить срок': 'Set duration',
+    'Заблокировать на сутки': 'Ban for a day',
+    'Атак от этого адреса нет': 'No attacks from this address',
+    'событий: {n}': 'events: {n}',
+    'Запросы, за которые сработали правила': 'Requests that triggered the rules',
+    'Запрос': 'Request',
+    'Код': 'Code',
+    'Запросы к сайтам за 31 день': 'Requests to sites over 31 days',
+    'Как посчитан': 'Counted as',
+    'Запросов': 'Requests',
+    'С ошибкой': 'With errors',
+    'Дней': 'Days',
+    'Последний день': 'Last day',
+    'Адрес {ip}': 'Address {ip}',
+    'Сценарий ловит и пишет в «Атаки», но не банит': 'The scenario detects and records attacks but does not ban',
+    'наблюдать': 'observe',
+    'работает': 'on',
+    'наблюдает': 'observes',
+    'выключено': 'off',
     'Сводка': 'Overview',
     'Задачи': 'Jobs',
     'Задач пока не было': 'No jobs yet',
@@ -687,10 +772,14 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
         if (sub === 'sites') loadSites();
         if (sub === 'bans') loadDecisions();
         if (sub === 'allow') loadAllow();
+        if (sub === 'exclusions' || sub === 'policy') loadRules(sub);
         break;
       case 'attacks': state.alertKind = sub; if (state.alerts) renderAlerts(); else loadAlerts(); break;
       case 'traffic': state.trSub = sub; if (state.traffic) renderTraffic(); else loadTraffic(); break;
-      case 'hub': state.hubKind = sub; loadHub(); break;
+      case 'hub':
+        state.hubKind = sub;
+        if (sub === 'scenarios' || sub === 'appsec-rules') loadRules(null).then(loadHub); else loadHub();
+        break;
       case 'logs':
         if (sub === 'rotation') loadLogsInfo();
         else { state.logKind = sub; loadLogs(); }
@@ -724,8 +813,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     if (d.installed) {
       if (d.connected) parts.push(t('защищено сайтов: {n} из {total}', { n: d.sites_protected, total: d.sites_total }));
       else { parts.push(t('баунсер не подключён к nginx')); if (dot === 'ok') dot = 'warn'; }
-      var local = 0, counts = d.decision_counts || {};
-      Object.keys(counts).forEach(function (k) { if (k !== 'CAPI' && k !== 'lists') local += counts[k]; });
+      var local = d.local_bans || 0;
       parts.push(t('активных блокировок: {n}', { n: local }));
       $root.find('.csw-dec-cnt').text(local).toggle(local > 0);
     }
@@ -865,9 +953,10 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       '</th><th>' + esc(t('Источник')) + '</th><th>' + esc(t('Тип')) + '</th><th>' + esc(t('Страна')) + '</th><th>' + esc(t('Осталось')) +
       '</th><th>' + esc(t('Создана')) + '</th><th></th></tr></thead><tbody>';
     list.forEach(function (d) {
-      html += '<tr><td class="mono">' + esc(d.value) + '</td><td>' + esc(d.scenario) + '</td><td>' + esc(d.origin) + '</td><td>' + esc(d.type) +
-        '</td><td>' + esc(d.country) + '</td><td>' + esc(fmtDuration(d.duration)) + '</td><td class="csw-muted">' + esc(fmtTime(parseTime(d.created_at))) +
-        '</td><td class="act"><button class="csw-btn sm" data-act="unban" data-id="' + esc(d.id) + '" data-ip="' + esc(d.value) + '">' + esc(t('Разблокировать')) + '</button></td></tr>';
+      html += '<tr><td class="mono"><span class="csw-ipl" data-ip="' + esc(d.value) + '">' + esc(d.value) + '</span></td><td>' + esc(d.scenario) + '</td><td>' + esc(d.origin) + '</td><td>' + esc(d.type) +
+        '</td><td>' + esc(d.country) + '</td><td>' + esc(fmtDuration(d.duration)) + ' <span class="csw-muted">' + esc(t('до {t}', { t: fmtTime(d.until) })) + '</span></td><td class="csw-muted">' + esc(fmtTime(parseTime(d.created_at))) +
+        '</td><td class="act"><button class="csw-btn sm" data-act="ip-card" data-ip="' + esc(d.value) + '">' + esc(t('Подробнее')) + '</button>' +
+        '<button class="csw-btn sm" data-act="unban" data-id="' + esc(d.id) + '" data-ip="' + esc(d.value) + '">' + esc(t('Разблокировать')) + '</button></td></tr>';
     });
     $('#csw-decisions').html(html + '</tbody></table></div>');
   }
@@ -903,7 +992,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       '</th><th>' + esc(t('Сценарий')) + '</th><th>' + esc(t('Событий')) + '</th><th>' + esc(t('Решение')) + '</th><th></th></tr></thead><tbody>';
     list.forEach(function (a) {
       var k = alertKind(a);
-      html += '<tr class="click" data-alert="' + esc(a.id) + '"><td class="csw-muted">' + esc(fmtTime(parseTime(a.created_at))) + '</td><td class="mono">' + esc(a.ip || a.range) +
+      html += '<tr class="click" data-alert="' + esc(a.id) + '"><td class="csw-muted">' + esc(fmtTime(parseTime(a.created_at))) + '</td><td class="mono">' + (a.ip ? '<span class="csw-ipl" data-ip="' + esc(a.ip) + '">' + esc(a.ip) + '</span>' : esc(a.range)) +
         '</td><td>' + esc(a.country) + (a.as_name ? ' <span class="csw-muted">' + esc(a.as_name) + '</span>' : '') + '</td><td>' + esc(a.scenario) +
         (k === 'waf' ? tag(null, 'WAF') : '') + '</td><td>' + esc(a.events) + '</td><td>' + esc(a.decision_type || t('нет')) +
         '</td><td class="act">' + (a.ip ? '<button class="csw-btn sm" data-act="alert-ban" data-ip="' + esc(a.ip) + '">' + esc(t('Заблокировать')) + '</button>' +
@@ -988,16 +1077,167 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     if (!list.length) { $('#csw-hub').html('<div class="csw-empty">' + esc(t('Ничего не найдено')) + '</div>'); return; }
     var html = '<div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('Имя')) + '</th><th>' + esc(t('Версия')) + '</th><th>' +
       esc(t('Описание')) + '</th><th>' + esc(t('Состояние')) + '</th><th></th></tr></thead><tbody>';
+    var R = state.rules || {}, sim = (R.simulation && R.simulation.scenarios) || [], modes = R.appsec_rules || {};
     list.slice(0, LIMIT).forEach(function (i) {
-      var installed = (i.status || '').indexOf('enabled') !== -1;
+      var installed = (i.status || '').indexOf('enabled') !== -1, mode = '';
+      if (installed && state.hubKind === 'scenarios') {
+        mode = '<label class="csw-switch" title="' + esc(t('Сценарий ловит и пишет в «Атаки», но не банит')) + '"><input type="checkbox" data-sim="' + esc(i.name) + '"' +
+          (sim.indexOf(i.name) !== -1 ? ' checked' : '') + '><span class="track"></span><span>' + esc(t('наблюдать')) + '</span></label>';
+      }
+      if (installed && state.hubKind === 'appsec-rules') {
+        var m = modes[i.name] || 'on';
+        mode = '<select class="csw-input" data-rule-mode="' + esc(i.name) + '" style="width:auto;padding:2px 6px">' +
+          [['on', t('работает')], ['observe', t('наблюдает')], ['off', t('выключено')]].map(function (o) {
+            return '<option value="' + o[0] + '"' + (o[0] === m ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+          }).join('') + '</select>';
+      }
       html += '<tr><td class="mono">' + esc(i.name) + '</td><td class="csw-muted">' + esc(i.version) + '</td><td>' + esc(i.description) + '</td><td>' + hubState(i.status) +
-        '</td><td class="act">' + (installed
+        (mode ? ' ' + mode : '') + '</td><td class="act">' + (installed
           ? '<button class="csw-btn sm danger" data-act="hub-remove" data-item="' + esc(i.name) + '">' + esc(t('Удалить')) + '</button>'
           : '<button class="csw-btn sm" data-act="hub-install" data-item="' + esc(i.name) + '">' + esc(t('Установить')) + '</button>') + '</td></tr>';
     });
     html += '</tbody></table></div>';
     if (total > LIMIT) html += '<div class="csw-muted" style="margin-top:6px">' + esc(t('показано {n} из {total}', { n: LIMIT, total: total })) + '</div>';
     $('#csw-hub').html(html);
+  }
+
+  // ---------------------------------------------------------------- правила
+
+  function loadRules(sub) {
+    return api('rules_get', {}, true).then(function (res) {
+      state.rules = res.data;
+      if (sub === 'exclusions') renderExclusions();
+      if (sub === 'policy') renderPolicy();
+    }, function () {});
+  }
+
+  var TARGET_NAMES = { both: 'логи и AppSec', logs: 'только логи', appsec: 'только AppSec' };
+
+  function renderExclusions() {
+    var R = state.rules, $sel = $('#csw-ex-site'), cur = $sel.val();
+    $sel.find('option:not(:first)').remove();
+    R.sites.forEach(function (s) { $sel.append($('<option>').val(s).text(s)); });
+    $sel.val(cur || '');
+    if (!R.exclusions.length) { $('#csw-excl').html('<div class="csw-empty">' + esc(t('Исключений нет')) + '</div>'); return; }
+    var html = '<div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('Сайт')) + '</th><th>' + esc(t('Путь')) + '</th><th>User-Agent</th><th>' +
+      esc(t('Где действует')) + '</th><th>' + esc(t('Комментарий')) + '</th><th></th></tr></thead><tbody>';
+    R.exclusions.forEach(function (e) {
+      html += '<tr><td>' + esc(e.site || t('все сайты')) + '</td><td class="mono">' + esc(e.path) + '</td><td class="mono">' + esc(e.ua) + '</td><td>' + esc(t(TARGET_NAMES[e.target] || e.target)) +
+        '</td><td>' + esc(e.comment) + '</td><td class="act"><button class="csw-btn sm danger" data-act="ex-remove" data-id="' + esc(e.id) + '">' + esc(t('Удалить')) + '</button></td></tr>';
+    });
+    $('#csw-excl').html(html + '</tbody></table></div>');
+  }
+
+  var DUR_CHOICES = ['30m', '1h', '4h', '12h', '24h', '72h', '168h', '720h', '8760h'];
+  function durLabel(d) {
+    var n = parseInt(d, 10);
+    if (/m$/.test(d)) return t('{n} мин', { n: n });
+    if (n % 24 === 0 && n >= 24) return n === 8760 ? t('год') : n === 720 ? t('месяц') : n === 168 ? t('неделя') : t('{n} дн', { n: n / 24 });
+    return t('{n} ч', { n: n });
+  }
+  function durSelect(id, value, attrs) {
+    var opts = DUR_CHOICES.indexOf(value) === -1 ? DUR_CHOICES.concat([value]) : DUR_CHOICES;
+    return '<select class="csw-input" ' + (id ? 'id="' + id + '" ' : '') + (attrs || '') + ' style="width:auto">' + opts.map(function (d) {
+      return '<option value="' + d + '"' + (d === value ? ' selected' : '') + '>' + esc(durLabel(d)) + '</option>';
+    }).join('') + '</select>';
+  }
+
+  function renderPolicy() {
+    var R = state.rules, b = R.bans, c = R.captcha;
+    var html = '<h4 style="margin:0 0 10px">' + esc(t('Сроки банов')) + '</h4><div class="csw-form">' +
+      '<span class="k">' + esc(t('Срок бана')) + '</span><span>' + durSelect('csw-bn-dur', b.duration) + '</span>' +
+      '<span class="k">' + esc(t('Прогрессивные баны')) + '</span><span>' + sw('csw-bn-prog', b.progressive, '', esc(t('кто попался снова, сидит дольше'))) + '</span>' +
+      '<span class="k">' + esc(t('Ступени')) + '</span><span class="csw-steps" id="csw-bn-steps">' +
+      b.steps.map(function (st, i) { return (i ? '<span class="csw-muted">→</span>' : '') + durSelect('', st, 'data-step="' + i + '"'); }).join('') +
+      '<button class="csw-btn sm" data-act="bn-step-add">+</button><button class="csw-btn sm" data-act="bn-step-del">−</button></span>' +
+      '<span class="hint">' + esc(t('Первый бан даёт первую ступень, второй вторую и так далее; дальше остаётся последняя. Работает только при включённых прогрессивных банах.')) + '</span>' +
+      '<span></span><span><button class="csw-btn main" data-act="bans-save">' + esc(t('Сохранить')) + '</button></span></div>';
+    html += '<h4 style="margin:24px 0 10px">' + esc(t('Капча вместо бана')) + '</h4>';
+    html += '<div class="csw-note">' + esc(t('Атакующим по HTTP показывается капча, а не 403: живой человек, случайно попавший под правило, пройдёт. Кто не решает капчу и попадается больше трёх раз за сутки, получает обычный бан. Атаки на SSH и блокировки AppSec остаются банами.')) + '</div>';
+    html += '<div class="csw-form">' +
+      '<span class="k">' + esc(t('Капча')) + '</span><span>' + sw('csw-cp-on', c.enabled, R.connected ? '' : 'disabled', esc(t('включить'))) + '</span>' +
+      '<span class="k">' + esc(t('Сервис')) + '</span><span><select class="csw-input" id="csw-cp-provider" style="width:auto">' +
+      [['turnstile', 'Cloudflare Turnstile'], ['hcaptcha', 'hCaptcha'], ['recaptcha', 'Google reCAPTCHA']].map(function (o) {
+        return '<option value="' + o[0] + '"' + (o[0] === c.provider ? ' selected' : '') + '>' + o[1] + '</option>';
+      }).join('') + '</select></span>' +
+      '<span class="k">' + esc(t('Ключ сайта')) + '</span><span><input class="csw-input" id="csw-cp-site" style="width:360px" value="' + esc(c.site_key) + '"></span>' +
+      '<span class="k">' + esc(t('Секретный ключ')) + '</span><span><input class="csw-input" id="csw-cp-secret" type="password" style="width:360px" placeholder="' +
+      esc(c.has_secret ? t('сохранён, оставьте пустым, чтобы не менять') : '') + '"></span>' +
+      '<span class="hint">' + esc(t('Ключи выдаёт сам сервис капчи: в Cloudflare это раздел Turnstile, бесплатно.')) + '</span>' +
+      '<span></span><span><button class="csw-btn main" data-act="captcha-save"' + (R.connected ? '' : ' disabled') + '>' + esc(t('Сохранить')) + '</button></span></div>';
+    $('#csw-policy').html(html);
+  }
+
+  function collectSteps() {
+    return $('#csw-bn-steps select').map(function () { return $(this).val(); }).get();
+  }
+
+  // ---------------------------------------------------------------- карточка IP
+
+  var CLS_LABEL = { human: 'человек', bot: 'бот', service: 'служебный' };
+
+  function showIp(ip) {
+    busy(api('ip_info', { ip: ip })).then(function (res) {
+      var d = res.data, html = '<div class="csw csw-dlg" style="min-height:0">';
+      html += '<div class="csw-kv">' +
+        '<span class="k">' + esc(t('IP')) + '</span><span class="csw-mono">' + esc(d.ip) + (d.allowlisted ? ' ' + tag(true, t('в белом списке')) : '') + '</span>' +
+        (d.country ? '<span class="k">' + esc(t('Страна')) + '</span><span>' + esc(d.country) + '</span>' : '') +
+        (d.as_name ? '<span class="k">' + esc(t('Провайдер')) + '</span><span>' + esc(d.as_name) + (d.as_number ? ' (AS' + esc(d.as_number) + ')' : '') + '</span>' : '') +
+        (d.range ? '<span class="k">' + esc(t('Сеть')) + '</span><span class="csw-mono">' + esc(d.range) + '</span>' : '') + '</div>';
+      // активные решения
+      html += '<h4>' + esc(t('Блокировки')) + '</h4>';
+      if (!d.decisions.length) html += '<div class="csw-muted">' + esc(t('Сейчас не заблокирован')) + '</div>';
+      else {
+        html += '<div class="csw-scroll"><table class="csw-table"><tbody>';
+        d.decisions.forEach(function (x) {
+          html += '<tr><td>' + esc(x.type) + '</td><td>' + esc(x.scenario) + '</td><td>' + esc(x.origin) + '</td><td>' + esc(t('до {t}', { t: fmtTime(x.until) })) +
+            ' <span class="csw-muted">(' + esc(fmtDuration(x.duration)) + ')</span></td><td class="act">' + durSelect('', '24h', 'data-ext-dur="' + esc(x.id) + '"') +
+            '<button class="csw-btn sm" data-act="dec-extend" data-id="' + esc(x.id) + '">' + esc(t('Установить срок')) + '</button>' +
+            '<button class="csw-btn sm" data-act="unban" data-id="' + esc(x.id) + '" data-ip="' + esc(d.ip) + '">' + esc(t('Разблокировать')) + '</button></td></tr>';
+        });
+        html += '</tbody></table></div>';
+      }
+      html += '<div class="csw-bar" style="margin-top:8px">' +
+        (d.allowlisted ? '' : '<button class="csw-btn" data-act="alert-ban" data-ip="' + esc(d.ip) + '">' + esc(t('Заблокировать на сутки')) + '</button>') +
+        (d.allowlisted ? '' : '<button class="csw-btn" data-act="alert-allow" data-ip="' + esc(d.ip) + '">' + esc(t('В белый список')) + '</button>') + '</div>';
+      // атаки
+      html += '<h4>' + esc(t('Атаки')) + ' <span class="csw-muted" style="font-weight:400">' + d.alerts.length + '</span></h4>';
+      if (!d.alerts.length) html += '<div class="csw-muted">' + esc(t('Атак от этого адреса нет')) + '</div>';
+      else {
+        html += '<div class="csw-scroll"><table class="csw-table"><tbody>';
+        d.alerts.forEach(function (a) {
+          html += '<tr><td class="csw-muted" style="white-space:nowrap">' + esc(fmtTime(parseTime(a.created_at))) + '</td><td>' + esc(a.scenario) +
+            (a.kind === 'waf' ? ' ' + tag(null, 'WAF') : '') + '</td><td>' + esc(t('событий: {n}', { n: a.events })) + '</td><td>' + esc(a.decision_type || t('нет')) + '</td></tr>';
+        });
+        html += '</tbody></table></div>';
+      }
+      // запросы
+      if (d.events.length) {
+        html += '<h4>' + esc(t('Запросы, за которые сработали правила')) + '</h4><div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('Время')) + '</th><th>' + esc(t('Сайт')) +
+          '</th><th>' + esc(t('Запрос')) + '</th><th>' + esc(t('Код')) + '</th><th>User-Agent</th></tr></thead><tbody>';
+        d.events.forEach(function (e) {
+          var req = [e.http_verb, e.http_path].filter(Boolean).join(' ') || e.rule_name || e.target_user || '';
+          html += '<tr><td class="csw-muted" style="white-space:nowrap">' + esc(fmtTime(parseTime(e.time))) + '</td><td>' + esc(e.site || '') + '</td><td class="mono">' + esc(req) +
+            (e.rule_name && e.http_path ? '<div class="csw-muted">' + esc(e.rule_name) + '</div>' : '') + '</td><td>' + esc(e.http_status || '') + '</td><td class="mono">' + esc(e.http_user_agent || '') + '</td></tr>';
+        });
+        html += '</tbody></table></div>';
+      }
+      // трафик
+      if (d.traffic.length) {
+        html += '<h4>' + esc(t('Запросы к сайтам за 31 день')) + '</h4><div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('Сайт')) + '</th><th>' + esc(t('Как посчитан')) +
+          '</th><th>' + esc(t('Запросов')) + '</th><th>' + esc(t('С ошибкой')) + '</th><th>' + esc(t('Дней')) + '</th><th>' + esc(t('Последний день')) + '</th></tr></thead><tbody>';
+        d.traffic.forEach(function (x) {
+          html += '<tr><td>' + esc(x.site) + '</td><td>' + key(x.cls) + ' ' + esc(t(CLS_LABEL[x.cls] || x.cls)) + '</td><td>' + fmtNum(x.hits) + '</td><td>' + fmtNum(x.errors) +
+            '</td><td>' + x.days + '</td><td class="csw-muted">' + esc(tickLabel(x.last, 86400)) + '</td></tr>';
+        });
+        html += '</tbody></table></div>';
+      }
+      html += '</div>';
+      if (state.ipLayer) layer.close(state.ipLayer);
+      state.ipCard = d.ip;
+      state.ipLayer = layer.open({ type: 1, title: t('Адрес {ip}', { ip: d.ip }), area: [Math.min(1000, window.innerWidth - 60) + 'px', 'auto'],
+        maxHeight: window.innerHeight - 100, shadeClose: true, content: html, end: function () { state.ipLayer = null; } });
+    }, function () {});
   }
 
   // ---------------------------------------------------------------- журнал
@@ -1178,7 +1418,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     var html = '<div class="csw-scroll"><table class="csw-table"><tbody>';
     list.forEach(function (x) {
       var scan = x.hits >= 20 && x.errors / x.hits > 0.8;
-      html += '<tr><td class="mono">' + key(x.cls) + ' ' + esc(x.ip) + ' <span class="csw-muted">' + esc(t(CLS_SHORT[x.cls] || x.cls)) + '</span>' +
+      html += '<tr><td class="mono">' + key(x.cls) + ' <span class="csw-ipl" data-ip="' + esc(x.ip) + '">' + esc(x.ip) + '</span> <span class="csw-muted">' + esc(t(CLS_SHORT[x.cls] || x.cls)) + '</span>' +
         (scan ? ' <span class="csw-tag warn" title="' + esc(t('Больше 80% запросов этого IP получили ошибку: похоже на перебор адресов')) + '">' + esc(t('сканер?')) + '</span>' : '') +
         '</td><td class="act">' + fmtNum(x.hits) + (x.errors ? ' <span class="csw-muted">/ ' + fmtNum(x.errors) + ' err</span>' : '') +
         '<button class="csw-btn sm" data-act="alert-ban" data-ip="' + esc(x.ip) + '">' + esc(t('Заблокировать')) + '</button>' +
@@ -1249,6 +1489,32 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   $root.on('input', '#csw-hub-q', renderHub);
   $root.on('change', '#csw-hub-all', loadHub);
 
+  // карточка IP открывается и из окна layer (оно вне $root), поэтому вешаем на document
+  $(document).off('click.cswip').on('click.cswip', '.csw-ipl', function () { if (alive()) showIp(String($(this).data('ip'))); });
+  $(document).off('click.cswdlg').on('click.cswdlg', '.csw-dlg [data-act]', function () {
+    if (!alive()) return;
+    var $b = $(this), act = $b.data('act');
+    if (act === 'dec-extend') {
+      var dur = $('[data-ext-dur="' + $b.data('id') + '"]').val();
+      busy(api('decision_extend', { id: $b.data('id'), duration: dur.replace(/^(\d+)h$/, function (m, n) { return n % 24 ? m : (n / 24) + 'd'; }) }))
+        .then(done).then(function () { loadDecisions(); showIp(state.ipCard); }, function () {});
+    } else if (act === 'unban') {
+      busy(api('decision_delete', { id: $b.data('id') })).then(done).then(function () { loadDecisions(); loadStatus(); showIp(state.ipCard); }, function () {});
+    } else if (act === 'alert-ban') {
+      ban(String($b.data('ip')), '24h', 'manual ban from aaPanel').then(function () { showIp(state.ipCard); }, function () {});
+    } else if (act === 'alert-allow') {
+      allowAdd(String($b.data('ip')), '').then(function () { showIp(state.ipCard); }, function () {});
+    }
+  });
+  $root.on('change', '[data-sim]', function () {
+    var name = $(this).attr('data-sim');
+    busy(api('scenario_simulation', { item: name, on: this.checked ? 1 : 0 })).then(done).then(function () { return loadRules(null); }).then(renderHub, renderHub);
+  });
+  $root.on('change', '[data-rule-mode]', function () {
+    var name = $(this).attr('data-rule-mode');
+    busy(api('appsec_rule_mode', { item: name, mode: $(this).val() })).then(done).then(function () { return loadRules(null); }).then(renderHub, renderHub);
+  });
+
   $root.on('change', '[data-site-protect]', function () {
     var site = $(this).attr('data-site-protect');
     setSite(site, this.checked, true);
@@ -1266,7 +1532,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   });
 
   $root.on('click', 'tr[data-alert]', function (e) {
-    if ($(e.target).closest('button').length) return;
+    if ($(e.target).closest('button, .csw-ipl').length) return;
     showAlert($(this).data('alert'));
   });
 
@@ -1341,6 +1607,35 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
         break;
       case 'hub-upgrade': busy(api('hub_upgrade')).then(done).then(loadHub, function () {}); break;
       case 'logs-reload': loadLogs(); break;
+      case 'ip-card': showIp(String($b.data('ip'))); break;
+      case 'ex-add':
+        var ex = { site: $('#csw-ex-site').val(), path: $('#csw-ex-path').val().trim(), ua: $('#csw-ex-ua').val().trim(),
+                   target: $('#csw-ex-target').val(), comment: $('#csw-ex-comment').val().trim() };
+        busy(api('exclusion_add', { exclusion: JSON.stringify(ex) })).then(done).then(function () {
+          $('#csw-ex-path, #csw-ex-ua, #csw-ex-comment').val('');
+          loadRules('exclusions');
+        }, function () {});
+        break;
+      case 'ex-remove':
+        busy(api('exclusion_remove', { id: $b.data('id') })).then(done).then(function () { loadRules('exclusions'); }, function () {});
+        break;
+      case 'bn-step-add':
+        var steps = collectSteps();
+        if (steps.length < 6) { state.rules.bans.steps = steps.concat([steps[steps.length - 1]]); renderPolicy(); }
+        break;
+      case 'bn-step-del':
+        var st2 = collectSteps();
+        if (st2.length > 2) { state.rules.bans.steps = st2.slice(0, -1); renderPolicy(); }
+        break;
+      case 'bans-save':
+        var bans = { duration: $('#csw-bn-dur').val(), progressive: $('#csw-bn-prog').prop('checked'), steps: collectSteps() };
+        busy(api('bans_set', { bans: JSON.stringify(bans) })).then(done).then(function () { loadRules('policy'); }, function () {});
+        break;
+      case 'captcha-save':
+        var cap = { enabled: $('#csw-cp-on').prop('checked'), provider: $('#csw-cp-provider').val(),
+                    site_key: $('#csw-cp-site').val().trim(), secret_key: $('#csw-cp-secret').val().trim() };
+        busy(api('captcha_set', { captcha: JSON.stringify(cap) })).then(done).then(function () { loadRules('policy'); }, function () {});
+        break;
       case 'traffic-collect': startJob('traffic_collect'); break;
       case 'tr-all-sites': state.trSite = ''; $('#csw-tr-site').val(''); loadTraffic(); break;
       case 'rotate-now':

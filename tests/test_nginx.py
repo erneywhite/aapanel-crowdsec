@@ -11,7 +11,7 @@ os.environ.setdefault('CSW_LANG', 'ru')
 
 import cs_core as core  # noqa: E402
 import cs_nginx as nginx  # noqa: E402
-import cs_setup as setup  # noqa: E402
+import cs_rules as setup  # noqa: E402
 
 VHOST = '''server
 {

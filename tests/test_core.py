@@ -78,6 +78,12 @@ class Parsing(unittest.TestCase):
             {'key': 'http_path', 'value': '/x.php'}, {'key': 'secret', 'value': 'no'}, {'key': 'http_verb', 'value': 'GET'}]}]}
         self.assertEqual(core.alert_events(a), [{'time': '2026-12-11T16:03:41Z', 'http_path': '/x.php', 'http_verb': 'GET'}])
 
+    def test_iso_time(self):
+        self.assertEqual(core.iso_time('2026-12-11 18:55:48 +0200 +0200'), '2026-12-11T18:55:48+02:00')
+        self.assertEqual(core.iso_time('2026-12-11T16:03:41Z'), '2026-12-11T16:03:41Z')
+        self.assertEqual(core.iso_time('2026-12-11T16:03:41.123456789Z'), '2026-12-11T16:03:41Z')
+        self.assertEqual(core.iso_time(''), '')
+
     def test_decision_counts(self):
         m = {'decisions': {'http-probing': {'crowdsec': {'ban': 2}}, 'ssh-bf': {'CAPI': {'ban': 1500}, 'crowdsec': {'ban': 1}}}}
         self.assertEqual(core.decision_counts(m), {'crowdsec': 3, 'CAPI': 1500})

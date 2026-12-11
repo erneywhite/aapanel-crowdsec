@@ -16,6 +16,7 @@ import cs_i18n as i18n  # noqa: E402
 import cs_core as core  # noqa: E402
 import cs_nginx as nginx  # noqa: E402
 import cs_traffic as traffic  # noqa: E402
+import cs_rules as rules  # noqa: E402
 from cs_i18n import _  # noqa: E402
 
 # Процесс панели живёт долго и держит модули в памяти: без reload новая версия плагина
@@ -24,6 +25,7 @@ i18n = importlib.reload(i18n)
 core = importlib.reload(core)
 nginx = importlib.reload(nginx)
 traffic = importlib.reload(traffic)
+rules = importlib.reload(rules)
 
 
 def ok(data=None, msg=''):
@@ -98,6 +100,11 @@ class crowdsec_waf_main:
                     core.cscli_json(['metrics', 'show', 'decisions'], 30))
             except core.CsError:
                 data['decision_counts'] = {}
+            # метрики считают и уже истёкшие решения: число своих блокировок берём из списка
+            try:
+                data['local_bans'] = len(core.flatten_decisions(core.cscli_json(['decisions', 'list'], 30)))
+            except core.CsError:
+                data['local_bans'] = None
         sites = nginx.list_sites()
         data['sites_total'] = len(sites)
         data['sites_protected'] = sum(1 for s in sites if s['protected'])
@@ -215,6 +222,155 @@ class crowdsec_waf_main:
         core.cscli(['decisions', 'delete', '-i' if scope == 'ip' else '-r', value])
         return ok(msg=_('Все блокировки %s сняты', value))
 
+    @guarded
+    def decision_extend(self, get):
+        """Новый срок бана: cscli не умеет менять срок, поэтому решение пересоздаём с тем же
+        адресом, типом и причиной."""
+        did = str(arg(get, 'id', '')).strip()
+        if not did.isdigit():
+            return err(_('Неверный id решения'))
+        duration = core.check_duration(arg(get, 'duration', ''))
+        found = None
+        for d in core.flatten_decisions(core.cscli_json(['decisions', 'list'], 60)):
+            if str(d['id']) == did:
+                found = d
+        if not found:
+            return err(_('Блокировка не найдена, возможно, уже истекла'))
+        scope = (found.get('scope') or 'Ip').lower()
+        flag = '-r' if scope == 'range' else '-i'
+        core.cscli(['decisions', 'add', flag, found['value'], '-d', duration,
+                    '-R', found.get('scenario') or 'manual', '-t', found.get('type') or 'ban'])
+        core.cscli(['decisions', 'delete', '--id', did])
+        return ok(msg=_('Новый срок блокировки %s: %s', found['value'], duration))
+
+    @guarded
+    def ip_info(self, get):
+        scope, value = core.check_target(arg(get, 'ip', ''))
+        flag = '-i' if scope == 'ip' else '-r'
+        decisions = core.flatten_decisions(core.cscli_json(['decisions', 'list', flag, value], 60))
+        alerts = core.cscli_json(['alerts', 'list', flag, value, '-l', '50'], 60) or []
+        out = {'ip': value, 'decisions': decisions, 'alerts': [core.simplify_alert(a) for a in alerts],
+               'events': [], 'traffic': [], 'allowlisted': False}
+        # запросы, которые выдали адрес: подробности пяти последних атак
+        logs, __ = rules.site_maps()
+        for a in alerts[:5]:
+            full = core.cscli_json(['alerts', 'inspect', str(a.get('id')), '--details'], 60) or {}
+            for ev in core.alert_events(full, 20):
+                ev['scenario'] = a.get('scenario')
+                path = ev.pop('datasource_path', '')
+                ev['site'] = ev.get('target_fqdn') or logs.get(path, '')
+                out['events'].append(ev)
+        if scope == 'ip':
+            out['traffic'] = traffic.ip_activity(value)
+        for i in core.allowlist_items() or []:
+            if i.get('value') == value:
+                out['allowlisted'] = True
+        if alerts:
+            src = alerts[0].get('source') or {}
+            out.update(country=src.get('cn', ''), as_name=src.get('as_name', ''), as_number=src.get('as_number', ''),
+                       range=src.get('range', ''))
+        return ok(out)
+
+    # ------------------------------------------------------------ правила
+
+    @guarded
+    def rules_get(self, get):
+        settings = core.load_settings()
+        cap = dict(rules.captcha_settings(settings))
+        cap['has_secret'] = bool(cap.pop('secret_key', ''))
+        sim = rules.simulation_status() if core.installed() else {'global': False, 'scenarios': []}
+        logs, domains = rules.site_maps()
+        return ok({'bans': rules.bans_settings(settings), 'captcha': cap,
+                   'exclusions': settings.get('exclusions') or [], 'appsec_rules': settings.get('appsec_rules') or {},
+                   'simulation': sim, 'sites': sorted(domains), 'appsec': bool(settings.get('appsec')),
+                   'connected': os.path.exists(nginx.HTTP_CONF)})
+
+    def _apply_rules(self, settings):
+        rules.apply(rules.build_changes(settings))
+        core.save_settings(settings)
+
+    def _json_arg(self, get, name):
+        import json
+        try:
+            data = json.loads(arg(get, name, '{}') or '{}')
+        except ValueError:
+            raise core.CsError(_('Неверные данные'))
+        if not isinstance(data, dict):
+            raise core.CsError(_('Неверные данные'))
+        return data
+
+    @guarded
+    def bans_set(self, get):
+        settings = core.load_settings()
+        settings['bans'] = rules.check_bans(self._json_arg(get, 'bans'))
+        self._apply_rules(settings)
+        return ok(msg=_('Сроки банов сохранены. Они действуют на новые блокировки.'))
+
+    @guarded
+    def captcha_set(self, get):
+        settings = core.load_settings()
+        data = self._json_arg(get, 'captcha')
+        old = rules.captcha_settings(settings)
+        if not data.get('secret_key') and old.get('secret_key'):
+            data['secret_key'] = old['secret_key']  # секрет в окно не отдаём: пустое поле значит «не менять»
+        settings['captcha'] = rules.check_captcha(data)
+        self._apply_rules(settings)
+        # баунсер читает ключи капчи при старте nginx: обновляем его конфиг и http-уровень
+        if os.path.exists(nginx.HTTP_CONF):
+            conf = nginx.bouncer_conf()
+            appsec_url = nginx.APPSEC_URL if settings.get('appsec') else ''
+            core.write_atomic(nginx.BOUNCER_CONF, nginx.render_bouncer_conf(conf.get('API_KEY', ''), appsec_url,
+                                                                            settings['captcha']), 0o600)
+            nginx.apply({nginx.HTTP_CONF: nginx.render_http_conf(settings['captcha']['enabled'])})
+        return ok(msg=_('Капча включена для HTTP-атак') if settings['captcha']['enabled'] else _('Капча выключена, нарушители получают бан'))
+
+    @guarded
+    def exclusion_add(self, get):
+        settings = core.load_settings()
+        logs, domains = rules.site_maps()
+        ex = rules.check_exclusion(self._json_arg(get, 'exclusion'), set(domains))
+        items = settings.get('exclusions') or []
+        if len(items) >= 100:
+            return err(_('Не больше 100 исключений'))
+        settings['exclusions'] = items + [ex]
+        self._apply_rules(settings)
+        return ok(msg=_('Исключение добавлено'))
+
+    @guarded
+    def exclusion_remove(self, get):
+        settings = core.load_settings()
+        eid = str(arg(get, 'id', ''))
+        items = settings.get('exclusions') or []
+        settings['exclusions'] = [e for e in items if e.get('id') != eid]
+        if len(settings['exclusions']) == len(items):
+            return err(_('Исключение не найдено'))
+        self._apply_rules(settings)
+        return ok(msg=_('Исключение удалено'))
+
+    @guarded
+    def appsec_rule_mode(self, get):
+        settings = core.load_settings()
+        kind, name = core.check_hub_item('appsec-rules', arg(get, 'item', ''))
+        mode = arg(get, 'mode', '')
+        modes = dict(settings.get('appsec_rules') or {})
+        if mode in rules.RULE_MODES:
+            modes[name] = mode
+        elif mode in ('', 'on'):
+            modes.pop(name, None)
+        else:
+            return err(_('Неизвестный режим правила'))
+        settings['appsec_rules'] = modes
+        self._apply_rules(settings)
+        return ok(msg={'observe': _('Правило %s только наблюдает', name), 'off': _('Правило %s выключено', name)}
+                  .get(mode, _('Правило %s работает', name)))
+
+    @guarded
+    def scenario_simulation(self, get):
+        kind, name = core.check_hub_item('scenarios', arg(get, 'item', ''))
+        on = arg_bool(get, 'on')
+        rules.set_simulation(name, on)
+        return ok(msg=_('Сценарий %s только наблюдает', name) if on else _('Сценарий %s снова банит', name))
+
     # ------------------------------------------------------------ алерты
 
     @guarded
@@ -233,7 +389,12 @@ class crowdsec_waf_main:
             return err(_('Неверный id атаки'))
         a = core.cscli_json(['alerts', 'inspect', aid, '--details'], 60) or {}
         data = core.simplify_alert(a)
+        logs, __ = rules.site_maps()
         data['events_list'] = core.alert_events(a)
+        for ev in data['events_list']:
+            path = ev.pop('datasource_path', '')
+            if not ev.get('target_fqdn') and logs.get(path):
+                ev['target_fqdn'] = logs[path]
         return ok(data)
 
     # ------------------------------------------------------------ хаб

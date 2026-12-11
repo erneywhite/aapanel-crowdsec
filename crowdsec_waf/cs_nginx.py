@@ -74,14 +74,16 @@ def reload_nginx():
 
 # ---------------------------------------------------------------- шаблоны
 
-def render_http_conf():
+def render_http_conf(captcha=False):
     # Ошибка в init_by_lua не должна валить nginx: при сбое пишем в error.log и оставляем
     # сайты без проверки. Иначе одна проблема с ключом LAPI положила бы все сайты сервера.
     # Общий error_log в nginx aaPanel стоит на уровне crit, ошибки init туда не попадут:
     # результат запуска пишем в свой файл, его показывает вкладка «Статус».
     return '''%(mark)s
 lua_shared_dict crowdsec_cache 50m;
-
+lua_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+lua_ssl_verify_depth 5;
+%(resolver)s
 init_by_lua_block {
     local function report(text)
         local f = io.open("%(state)s", "w")
@@ -119,7 +121,8 @@ init_worker_by_lua_block {
         cs.SetupMetrics()
     end
 }
-''' % {'mark': MARK, 'lua': LUA_HOME, 'conf': BOUNCER_CONF, 'state': INIT_STATE}
+''' % {'mark': MARK, 'lua': LUA_HOME, 'conf': BOUNCER_CONF, 'state': INIT_STATE,
+       'resolver': resolver_line() if captcha else ''}
 
 
 def init_state():
@@ -149,7 +152,17 @@ def render_site_conf(appsec=True):
     return '\n'.join(lines)
 
 
-def render_bouncer_conf(api_key, appsec_url=''):
+def resolver_line():
+    """Капча проверяет ответ у сервиса капчи по HTTPS: Lua в nginx нужен DNS. Берём серверы
+    из /etc/resolv.conf (в Ubuntu это systemd-resolved на 127.0.0.53)."""
+    ns = re.findall(r'^\s*nameserver\s+([0-9a-fA-F.:]+)', core.read('/etc/resolv.conf'), re.M)
+    ns = [n if ':' not in n else '[%s]' % n for n in ns[:3]] or ['127.0.0.53']
+    return 'resolver %s valid=300s ipv6=off;' % ' '.join(ns)
+
+
+def render_bouncer_conf(api_key, appsec_url='', captcha=None):
+    captcha = captcha or {}
+    on = bool(captcha.get('enabled'))
     return '\n'.join([
         MARK,
         'ENABLED=true',
@@ -167,10 +180,10 @@ def render_bouncer_conf(api_key, appsec_url=''):
         'BAN_TEMPLATE_PATH=%s/templates/ban.html' % LUA_HOME,
         'REDIRECT_LOCATION=',
         'RET_CODE=403',
-        'CAPTCHA_PROVIDER=',
-        'SECRET_KEY=',
-        'SITE_KEY=',
-        'CAPTCHA_TEMPLATE_PATH=',
+        'CAPTCHA_PROVIDER=' + (captcha.get('provider', '') if on else ''),
+        'SECRET_KEY=' + (captcha.get('secret_key', '') if on else ''),
+        'SITE_KEY=' + (captcha.get('site_key', '') if on else ''),
+        'CAPTCHA_TEMPLATE_PATH=%s/templates/captcha.html' % LUA_HOME,
         'CAPTCHA_EXPIRATION=3600',
         'APPSEC_URL=' + appsec_url,
         # AppSec недоступен: пропускаем запрос, а не блокируем весь сайт

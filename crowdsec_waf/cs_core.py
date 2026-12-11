@@ -211,6 +211,17 @@ def check_text(value, limit=200):
 
 # ---------------------------------------------------------------- решения и алерты
 
+def go_duration_seconds(s):
+    """'3h59m12.5s', '-1m41s', '4m59s' -> секунды (отрицательные для истёкших)."""
+    if not s:
+        return 0
+    sign = -1 if s.startswith('-') else 1
+    total = 0.0
+    for n, unit in re.findall(r'([\d.]+)(h|ms|m|s|us|µs|ns)', s):
+        total += float(n) * {'h': 3600, 'm': 60, 's': 1, 'ms': 0.001}.get(unit, 0)
+    return int(sign * total)
+
+
 def flatten_decisions(alerts):
     """cscli decisions list -o json отдаёт алерты с вложенными решениями: разворачиваем в строки."""
     out = []
@@ -225,6 +236,7 @@ def flatten_decisions(alerts):
                 'origin': d.get('origin'),
                 'scenario': d.get('scenario') or a.get('scenario'),
                 'duration': d.get('duration'),
+                'until': int(time.time()) + go_duration_seconds(d.get('duration')),
                 'created_at': a.get('created_at'),
                 'alert_id': a.get('id'),
                 'country': src.get('cn', ''),
@@ -258,14 +270,26 @@ def simplify_alert(a):
 
 # Поля событий, которые стоит показать в подробностях атаки (из meta событий cscli)
 EVENT_FIELDS = ('target_fqdn', 'http_verb', 'http_path', 'http_status', 'http_user_agent',
-                'rule_name', 'matched_zones', 'service', 'log_type', 'user', 'source_ip')
+                'rule_name', 'matched_zones', 'service', 'log_type', 'user', 'source_ip', 'target_user',
+                'datasource_path')
+
+
+def iso_time(s):
+    """'2026-12-11 18:55:48 +0200 +0200' или '2026-12-11T16:03:41Z' -> ISO 8601, который разберёт браузер."""
+    m = re.match(r'^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)(?:\.\d+)?\s*(Z|[+-]\d\d:?\d\d)?', s or '')
+    if not m:
+        return s
+    tz = m.group(3) or 'Z'
+    if tz != 'Z' and ':' not in tz:
+        tz = tz[:3] + ':' + tz[3:]
+    return '%sT%s%s' % (m.group(1), m.group(2), tz)
 
 
 def alert_events(a, limit=50):
     out = []
     for ev in (a.get('events') or [])[:limit]:
         meta = {m.get('key'): m.get('value') for m in ev.get('meta') or [] if m.get('key')}
-        row = {'time': ev.get('timestamp')}
+        row = {'time': iso_time(ev.get('timestamp'))}
         for k in EVENT_FIELDS:
             if meta.get(k):
                 row[k] = meta[k]
