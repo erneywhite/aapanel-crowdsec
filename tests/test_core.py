@@ -177,3 +177,54 @@ class Dashboard(unittest.TestCase):
         finally:
             dash.EXT_DIR, dash.LOG_DIR, dash.VHOST_ROOT, dash.NGINX_CONF_DIR = saved
             shutil.rmtree(tmp)
+
+
+class Watchdog(unittest.TestCase):
+    """Сторож пишет только при смене состояния и сам перезапускает упавший CrowdSec."""
+
+    def setUp(self):
+        import tempfile, cs_watch, cs_firewall, cs_nginx
+        self.w, self.fw, self.ng = cs_watch, cs_firewall, cs_nginx
+        self.tmp = tempfile.mkdtemp()
+        self.saved = (cs_watch.STATE_FILE, cs_watch.settings, core.installed, core.service_state, core.run,
+                      cs_firewall.installed, cs_nginx.HTTP_CONF, cs_watch._restart, core.cscli_json)
+        cs_watch.STATE_FILE = os.path.join(self.tmp, 'state.json')
+        cs_watch.settings = lambda: dict(cs_watch.DEFAULTS, on_surge=False)
+        core.installed = lambda: True
+        self.state = 'failed'
+        core.service_state = lambda unit: self.state
+        cs_firewall.installed = lambda: None
+        cs_nginx.HTTP_CONF = os.path.join(self.tmp, 'nope.conf')
+        self.restarts = 0
+
+        def fake_restart(unit):
+            self.restarts += 1
+            return self.restart_ok
+        cs_watch._restart = fake_restart
+
+    def tearDown(self):
+        import shutil
+        (self.w.STATE_FILE, self.w.settings, core.installed, core.service_state, core.run,
+         self.fw.installed, self.ng.HTTP_CONF, self.w._restart, core.cscli_json) = self.saved
+        shutil.rmtree(self.tmp)
+
+    def test_restart_success(self):
+        self.restart_ok = True
+        msgs = self.w.check(now=1000)
+        self.assertEqual(self.restarts, 1)
+        self.assertEqual(len(msgs), 1)
+        self.assertIn('перезапущен', msgs[0])
+
+    def test_down_once_then_up(self):
+        self.restart_ok = False
+        self.assertEqual(len(self.w.check(now=1000)), 1)
+        self.assertEqual(self.w.check(now=1300), [])  # то же состояние: молчим
+        self.state = 'active'
+        self.assertEqual(self.w.check(now=1600), ['CrowdSec снова работает'])
+
+    def test_validators(self):
+        self.assertTrue(self.w.check_token('123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw1'))
+        self.assertFalse(self.w.check_token('nope'))
+        self.assertTrue(self.w.check_chat('-1001234567890'))
+        self.assertTrue(self.w.check_chat('@my_channel'))
+        self.assertFalse(self.w.check_chat('hello world'))

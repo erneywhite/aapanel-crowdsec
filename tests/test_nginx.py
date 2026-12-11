@@ -130,3 +130,27 @@ class Apply(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Firewall(unittest.TestCase):
+
+    CONF = '''mode: nftables
+nftables:
+  ipv4:
+    enabled: true
+nftables_hooks:
+  - input
+  - forward
+pf:
+  anchor_name: ""
+'''
+
+    def test_hooks(self):
+        import cs_firewall as fw
+        self.assertEqual(fw.read_hooks(self.CONF), ['input', 'forward'])
+        only = fw.set_hooks(self.CONF, ['input'])
+        self.assertEqual(fw.read_hooks(only), ['input'])
+        self.assertIn('pf:\n  anchor_name: ""', only)  # соседние блоки не задеты
+        self.assertEqual(fw.read_hooks(fw.set_hooks(only, ['input', 'forward'])), ['input', 'forward'])
+        self.assertEqual(fw.read_hooks('mode: nftables\n'), ['input'])
+        self.assertEqual(fw.read_hooks(fw.set_hooks('mode: nftables\n', ['input'])), ['input'])

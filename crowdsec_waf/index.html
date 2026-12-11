@@ -229,11 +229,15 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     <div class="csw-subtabs">
       <button class="on" data-sub="overview">Сводка</button>
       <button data-sub="jobs">Задачи</button>
+      <button data-sub="notify">Сторож и уведомления</button>
     </div>
     <div class="csw-panes">
       <div class="csw-sub on" data-sub="overview">
         <div id="csw-dash"></div>
         <div id="csw-overview"><div class="csw-empty">Загрузка…</div></div>
+      </div>
+      <div class="csw-sub" data-sub="notify">
+        <div id="csw-notify"><div class="csw-empty">Загрузка…</div></div>
       </div>
       <div class="csw-sub" data-sub="jobs">
         <div class="csw-empty" id="csw-job-none">Задач пока не было</div>
@@ -707,6 +711,40 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Перезапуск CrowdSec займёт несколько секунд. Продолжить?': 'Restarting CrowdSec takes a few seconds. Continue?',
     'Продолжить': 'Continue',
     'Трафик': 'Traffic',
+    'Сторож и уведомления': 'Watchdog and notifications',
+    'Раз в 5 минут сторож проверяет CrowdSec, firewall-баунсер и баунсер в nginx. Упавшую службу он перезапускает и пишет в Telegram. О том же состоянии повторно не пишет.':
+      'Every 5 minutes the watchdog checks CrowdSec, the firewall bouncer and the nginx bouncer. It restarts a service that went down and writes to Telegram. It does not repeat itself about the same state.',
+    'Сторож': 'Watchdog',
+    'включён': 'on',
+    'последняя проверка: {t}': 'last check: {t}',
+    'ещё не запускался': 'has not run yet',
+    'таймер: {s}': 'timer: {s}',
+    'Перезапуск': 'Restart',
+    'перезапускать упавшие службы': 'restart services that went down',
+    'Токен бота': 'Bot token',
+    'Бота создаёт @BotFather в Telegram, он же выдаёт токен. Напишите своему боту любое сообщение, иначе он не сможет вам ответить.':
+      'A bot is created with @BotFather in Telegram, which also gives you the token. Send your bot any message first, otherwise it cannot write to you.',
+    'Ваш числовой id (его покажет, например, @userinfobot), id группы со знаком минус или @имя канала.': 'Your numeric id (for example, @userinfobot shows it), a group id with a minus sign or @channel_name.',
+    'Всплеск атак': 'Attack surge',
+    'писать, если за час атак больше': 'notify when attacks in an hour exceed',
+    'Сводка за сутки': 'Daily digest',
+    'присылать каждый день в': 'send every day at',
+    'Отправить тест': 'Send a test',
+    'последнее сообщение: {t}': 'last message: {t}',
+    'доставлено': 'delivered',
+    'Файрвол (nftables)': 'Firewall (nftables)',
+    'остановлен': 'stopped',
+    'Баны действуют на весь сервер: SSH, почта, панель, сайты.': 'Bans apply to the whole server: SSH, mail, the panel, sites.',
+    'в блокировке: IPv4 {a}, IPv6 {b}': 'blocked: IPv4 {a}, IPv6 {b}',
+    'и проброшенные порты Docker (forward)': 'and Docker published ports (forward)',
+    'Включить': 'Turn on',
+    'Выключить': 'Turn off',
+    'Forward': 'Forward',
+    'Установка файрвола': 'Firewall setup',
+    'Forward закрывает и проброшенные порты Docker, но через него же идёт трафик VPN-клиентов в контейнерах (Amnezia и т. п.). Если сайт или CDN попал в общий блоклист, у клиентов VPN он перестанет открываться. Включать, только если на сервере нет VPN в Docker.':
+      'Forward also covers Docker published ports, but the traffic of VPN clients in containers (Amnezia and similar) goes through it too. If a site or CDN is on the shared blocklist, VPN clients will not be able to open it. Turn it on only if the server runs no VPN in Docker.',
+    'Поставить firewall-баунсер? Баны CrowdSec начнут действовать на весь сервер. Ваш текущий IP ({ip}) будет добавлен в белый список, чтобы вас не закрыло.':
+      'Install the firewall bouncer? CrowdSec bans will apply to the whole server. Your current IP ({ip}) will be added to the allowlist so you are not locked out.',
     'Атак за сутки': 'Attacks in 24 h',
     '{n} адресов': '{n} addresses',
     'Банов сейчас': 'Active bans',
@@ -996,7 +1034,10 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       }).addClass('on');
     }
     switch (sec) {
-      case 'status': if (sub === 'overview') loadStatus().then(function () { loadDash(); }); break;
+      case 'status':
+        if (sub === 'overview') loadStatus().then(function () { loadDash(); });
+        if (sub === 'notify') loadNotify();
+        break;
       case 'protect':
         if (sub === 'sites') loadSites();
         if (sub === 'bans') loadDecisions();
@@ -1021,7 +1062,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 
   // ---------------------------------------------------------------- статус
 
-  var JOB_TITLES = { setup: 'Настройка', appsec: 'Включение AppSec', traffic: 'Сбор статистики', rotate: 'Ротация логов' };
+  var JOB_TITLES = { setup: 'Настройка', appsec: 'Включение AppSec', traffic: 'Сбор статистики', rotate: 'Ротация логов', firewall: 'Установка файрвола' };
   var JOB_STATES = { running: 'выполняется', done: 'готово', failed: 'ошибка', lost: 'прервана' };
 
   function loadStatus() {
@@ -1094,6 +1135,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     html += '<div>' + sw('csw-appsec', st.appsec, running || !d.installed ? 'disabled' : '', esc(t('Виртуальные патчи и общие правила'))) + '</div>';
     html += '<div style="margin-top:4px">' + sw('csw-crs', st.crs, running || !d.installed || !st.appsec ? 'disabled' : '', esc(t('OWASP CRS (только сигналы, без блокировки)'))) + '</div>';
     html += '</div>';
+    // файрвол: заполняется отдельным запросом
+    html += '<div class="csw-card" id="csw-fw-card"><h4>' + esc(t('Файрвол (nftables)')) + '</h4><div class="line">' + esc(t('Загрузка…')) + '</div></div>';
     // CAPI
     html += '<div class="csw-card"><h4>' + esc(t('Сообщество (Central API)')) + '<span id="csw-capi"></span></h4>' +
       (d.installed && d.service === 'active' ? '<button class="csw-btn sm" data-act="capi">' + esc(t('проверить')) + '</button>' : '') + '</div>';
@@ -1103,7 +1146,31 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       (d.connected ? '<button class="csw-btn danger" data-act="disconnect"' + (running ? ' disabled' : '') + '>' + esc(t('Отключить от nginx')) + '</button>' : '') +
       '</div>';
     $('#csw-overview').html(html);
+    if (d.installed) loadFirewall();
   }
+
+  function loadFirewall() {
+    return api('firewall_status', {}, true).then(function (res) { state.fw = res.data; renderFirewall(); }, function () {});
+  }
+
+  function renderFirewall() {
+    var f = state.fw, running = state.status && state.status.job && state.status.job.status === 'running', html;
+    var fwd = (f.hooks || []).indexOf('forward') !== -1 || (!f.installed && (f.settings || {}).forward);
+    var cls = !f.installed ? '' : f.service === 'active' ? 'st-ok' : 'st-warn';
+    html = '<h4>' + esc(t('Файрвол (nftables)')) + (f.installed ? tag(f.service === 'active' ? true : null, f.service === 'active' ? t('работает') : t('остановлен')) : tag(null, t('не установлен'))) + '</h4>';
+    html += '<div class="line">' + esc(t('Баны действуют на весь сервер: SSH, почта, панель, сайты.')) + '</div>';
+    if (f.installed && f.counts) {
+      html += '<div class="line">' + esc(t('в блокировке: IPv4 {a}, IPv6 {b}', { a: fmtNum(f.counts.crowdsec || 0), b: fmtNum(f.counts.crowdsec6 || 0) })) + '</div>';
+    }
+    html += '<div style="margin-top:6px">' + sw('csw-fw-forward', fwd, running ? 'disabled' : '', esc(t('и проброшенные порты Docker (forward)'))) + '</div>';
+    html += '<div class="csw-bar" style="margin:8px 0 0">' + (!f.installed
+      ? '<button class="csw-btn sm main" data-act="fw-install"' + (running ? ' disabled' : '') + '>' + esc(t('Установить')) + '</button>'
+      : (f.service === 'active'
+        ? '<button class="csw-btn sm danger" data-act="fw-off">' + esc(t('Выключить')) + '</button>'
+        : '<button class="csw-btn sm main" data-act="fw-on">' + esc(t('Включить')) + '</button>')) + '</div>';
+    $('#csw-fw-card').attr('class', 'csw-card ' + cls).html(html);
+  }
+
 
   function watchJob(id) {
     if (state.job !== id) { state.job = id; state.offset = 0; $('#csw-job-log').text(''); }
@@ -1173,6 +1240,37 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     html += '</div></div>';
     $('#csw-dash').html(html);
     drawChart('attacks');
+  }
+
+  // ---------------------------------------------------------------- сторож и уведомления
+
+  function loadNotify() {
+    return api('notify_get').then(function (res) { state.notify = res.data; renderNotify(); }, function () {});
+  }
+
+  function renderNotify() {
+    var d = state.notify, n = d.settings, ls = d.last_send;
+    var html = '<div class="csw-note">' + esc(t('Раз в 5 минут сторож проверяет CrowdSec, firewall-баунсер и баунсер в nginx. Упавшую службу он перезапускает и пишет в Telegram. О том же состоянии повторно не пишет.')) + '</div>';
+    html += '<div class="csw-form">' +
+      '<span class="k">' + esc(t('Сторож')) + '</span><span>' + sw('csw-nt-on', n.enabled, '', esc(t('включён'))) + ' <span class="csw-muted">' +
+        esc(d.last_check ? t('последняя проверка: {t}', { t: ago(d.last_check) }) : t('ещё не запускался')) + (d.timer !== 'active' ? ' · ' + t('таймер: {s}', { s: d.timer || '?' }) : '') + '</span></span>' +
+      '<span class="k">' + esc(t('Перезапуск')) + '</span><span>' + sw('csw-nt-restart', n.restart, '', esc(t('перезапускать упавшие службы'))) + '</span>' +
+      '<span class="k">' + esc(t('Токен бота')) + '</span><span><input class="csw-input csw-mono" id="csw-nt-token" type="password" style="width:420px" placeholder="' +
+        esc(n.has_token ? t('сохранён, оставьте пустым, чтобы не менять') : '123456789:AA…') + '"></span>' +
+      '<span class="hint">' + esc(t('Бота создаёт @BotFather в Telegram, он же выдаёт токен. Напишите своему боту любое сообщение, иначе он не сможет вам ответить.')) + '</span>' +
+      '<span class="k">Chat id</span><span><input class="csw-input csw-mono" id="csw-nt-chat" style="width:220px" value="' + esc(n.tg_chat) + '" placeholder="123456789"></span>' +
+      '<span class="hint">' + esc(t('Ваш числовой id (его покажет, например, @userinfobot), id группы со знаком минус или @имя канала.')) + '</span>' +
+      '<span class="k">' + esc(t('Всплеск атак')) + '</span><span>' + sw('csw-nt-surge', n.on_surge, '', esc(t('писать, если за час атак больше'))) +
+        ' <input class="csw-input" id="csw-nt-surge-n" type="number" min="5" max="100000" style="width:90px" value="' + esc(n.surge) + '"></span>' +
+      '<span class="k">' + esc(t('Сводка за сутки')) + '</span><span>' + sw('csw-nt-daily', n.daily, '', esc(t('присылать каждый день в'))) +
+        ' <select class="csw-input" id="csw-nt-hour" style="width:auto">' + Array.apply(null, Array(24)).map(function (x, h) {
+          return '<option value="' + h + '"' + (h === +n.daily_hour ? ' selected' : '') + '>' + (h < 10 ? '0' : '') + h + ':00</option>';
+        }).join('') + '</select></span>' +
+      '<span></span><span class="csw-bar" style="margin:0"><button class="csw-btn main" data-act="nt-save">' + esc(t('Сохранить')) + '</button>' +
+        '<button class="csw-btn" data-act="nt-test">' + esc(t('Отправить тест')) + '</button>' +
+        (ls ? '<span class="csw-muted">' + esc(t('последнее сообщение: {t}', { t: ago(ls.at) })) + ' ' + (ls.ok ? tag(true, t('доставлено')) : tag(false, ls.error || t('ошибка'))) + '</span>' : '') +
+      '</span></div>';
+    $('#csw-notify').html(html);
   }
 
   // ---------------------------------------------------------------- сайты
@@ -2169,6 +2267,15 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     setSite($(this).attr('data-site-appsec'), true, this.checked);
   });
 
+  $root.on('change', '#csw-fw-forward', function () {
+    var on = this.checked, f = state.fw || {};
+    function apply() {
+      if (f.installed) busy(api('firewall_set', { enabled: f.service === 'active' ? 1 : 0, forward: on ? 1 : 0 })).then(done).then(loadFirewall, loadFirewall);
+    }
+    if (!on) { apply(); return; }
+    layer.confirm(t('Forward закрывает и проброшенные порты Docker, но через него же идёт трафик VPN-клиентов в контейнерах (Amnezia и т. п.). Если сайт или CDN попал в общий блоклист, у клиентов VPN он перестанет открываться. Включать, только если на сервере нет VPN в Docker.'), { title: t('Forward'), btn: [t('Включить'), t('Отмена')], closeBtn: 2 }, function (idx) { layer.close(idx); apply(); },
+      function () { $('#csw-fw-forward').prop('checked', false); });
+  });
   $root.on('change', '#csw-appsec, #csw-crs', function () {
     var appsec = $('#csw-appsec').prop('checked'), crs = $('#csw-crs').prop('checked') && appsec;
     layer.confirm(t('Перезапуск CrowdSec займёт несколько секунд. Продолжить?'),
@@ -2253,6 +2360,26 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
         break;
       case 'hub-upgrade': busy(api('hub_upgrade')).then(done).then(loadHub, function () {}); break;
       case 'logs-reload': loadLogs(); break;
+      case 'nt-save':
+        var nt = { enabled: $('#csw-nt-on').prop('checked'), restart: $('#csw-nt-restart').prop('checked'), tg_token: $('#csw-nt-token').val().trim(),
+                   tg_chat: $('#csw-nt-chat').val().trim(), on_surge: $('#csw-nt-surge').prop('checked'), surge: $('#csw-nt-surge-n').val(),
+                   daily: $('#csw-nt-daily').prop('checked'), daily_hour: $('#csw-nt-hour').val() };
+        busy(api('notify_set', { notify: JSON.stringify(nt) })).then(done).then(loadNotify, function () {});
+        break;
+      case 'nt-test': busy(api('notify_test')).then(done).then(loadNotify, function () {}); break;
+      case 'fw-install':
+        var fwFwd = $('#csw-fw-forward').prop('checked');
+        layer.confirm(t('Поставить firewall-баунсер? Баны CrowdSec начнут действовать на весь сервер. Ваш текущий IP ({ip}) будет добавлен в белый список, чтобы вас не закрыло.', { ip: esc((state.fw && state.fw.my_ip) || '?') }),
+          { title: t('Файрвол (nftables)'), btn: [t('Установить'), t('Отмена')], closeBtn: 2 }, function (idx) {
+            layer.close(idx);
+            startJob('firewall_install', { forward: fwFwd ? 1 : 0 });
+          });
+        break;
+      case 'fw-on':
+      case 'fw-off':
+        busy(api('firewall_set', { enabled: $b.data('act') === 'fw-on' ? 1 : 0, forward: $('#csw-fw-forward').prop('checked') ? 1 : 0 }))
+          .then(done).then(loadFirewall, loadFirewall);
+        break;
       case 'unban-many':
         var sel = Object.keys(state.banSel);
         if (!sel.length) return;

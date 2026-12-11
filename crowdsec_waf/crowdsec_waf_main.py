@@ -18,6 +18,8 @@ import cs_nginx as nginx  # noqa: E402
 import cs_traffic as traffic  # noqa: E402
 import cs_rules as rules  # noqa: E402
 import cs_dash as dash  # noqa: E402
+import cs_firewall as firewall  # noqa: E402
+import cs_watch as watch  # noqa: E402
 from cs_i18n import _  # noqa: E402
 
 # Процесс панели живёт долго и держит модули в памяти: без reload новая версия плагина
@@ -28,6 +30,8 @@ nginx = importlib.reload(nginx)
 traffic = importlib.reload(traffic)
 rules = importlib.reload(rules)
 dash = importlib.reload(dash)
+firewall = importlib.reload(firewall)
+watch = importlib.reload(watch)
 
 
 def ok(data=None, msg=''):
@@ -197,6 +201,90 @@ class crowdsec_waf_main:
         nginx.apply(changes)
         return ok(msg=_('Защита включена на сайтах: %d', len(changes)) if protect
                   else _('Защита снята с сайтов: %d', len(changes)))
+
+    # ------------------------------------------------------------ файрвол
+
+    @guarded
+    def firewall_status(self, get):
+        data = firewall.status()
+        data['my_ip'] = client_ip()
+        return ok(data)
+
+    @guarded
+    def firewall_install(self, get):
+        if not core.installed():
+            return err(_('CrowdSec не установлен'))
+        settings = core.load_settings()
+        fw = dict(settings.get('firewall') or {})
+        fw['forward'] = arg_bool(get, 'forward')
+        fw['admin_ip'] = client_ip()
+        settings['firewall'] = fw
+        core.save_settings(settings)
+        return ok({'id': core.start_job('firewall', 'firewall')})
+
+    @guarded
+    def firewall_set(self, get):
+        if not firewall.installed():
+            return err(_('Firewall-баунсер не установлен'))
+        settings = core.load_settings()
+        fw = dict(settings.get('firewall') or {})
+        on = arg_bool(get, 'enabled')
+        fw['forward'] = arg_bool(get, 'forward')
+        settings['firewall'] = fw
+        core.save_settings(settings)
+        changed = firewall.write_hooks(fw['forward'])
+        if on:
+            mine = client_ip()
+            if mine:
+                have = {i['value'] for i in core.allowlist_items() or []}
+                if mine not in have:
+                    core.ensure_allowlist()
+                    core.cscli(['allowlists', 'add', core.ALLOWLIST, mine, '-d', 'admin (firewall)'])
+            firewall.enable(True)
+        else:
+            firewall.enable(False)
+        return ok(msg=(_('Firewall-баунсер работает') if on else _('Firewall-баунсер остановлен')) +
+                  ('' if not changed else ' · ' + (_('хуки: input, forward') if fw['forward'] else _('хуки: input'))))
+
+    # ------------------------------------------------------------ уведомления
+
+    @guarded
+    def notify_get(self, get):
+        s = dict(watch.settings())
+        s['has_token'] = bool(s.pop('tg_token', ''))
+        st = watch.load_state()
+        __, timer, __ = core.run(['systemctl', 'is-active', watch.UNIT + '.timer'], 10)
+        return ok({'settings': s, 'last_check': st.get('last_check'), 'last_send': st.get('last_send'), 'timer': timer.strip()})
+
+    @guarded
+    def notify_set(self, get):
+        data = self._json_arg(get, 'notify')
+        settings = core.load_settings()
+        cur = dict(watch.settings())
+        token = (data.get('tg_token') or '').strip() or cur.get('tg_token', '')  # пустое поле: токен не меняем
+        chat = (data.get('tg_chat') or '').strip()
+        if token and not watch.check_token(token):
+            return err(_('Неверный токен бота: он выглядит как 123456789:AA…'))
+        if chat and not watch.check_chat(chat):
+            return err(_('Неверный chat id: число (у групп с минусом) или @имя канала'))
+        try:
+            surge = int(data.get('surge', 50))
+            hour = int(data.get('daily_hour', 9))
+        except (TypeError, ValueError):
+            return err(_('Неверные данные'))
+        if not 5 <= surge <= 100000 or not 0 <= hour <= 23:
+            return err(_('Порог всплеска от 5, час сводки от 0 до 23'))
+        settings['notify'] = {'enabled': bool(data.get('enabled')), 'restart': bool(data.get('restart')),
+                              'tg_token': token, 'tg_chat': chat, 'on_down': True, 'on_surge': bool(data.get('on_surge')),
+                              'surge': surge, 'daily': bool(data.get('daily')), 'daily_hour': hour}
+        core.save_settings(settings)
+        watch.ensure_timer()
+        return ok(msg=_('Настройки сторожа сохранены'))
+
+    @guarded
+    def notify_test(self, get):
+        okay, error = watch.send(_('Проверка связи: уведомления CrowdSec WAF работают.'))
+        return ok(msg=_('Сообщение отправлено')) if okay else err(_('Telegram не принял сообщение: %s', error))
 
     # ------------------------------------------------------------ сводка и опрос
 

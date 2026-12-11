@@ -19,7 +19,11 @@ A free WAF plugin for [aaPanel](https://www.aapanel.com/) built on [CrowdSec](ht
 - **Custom AppSec rules** written in the window: zone (path, parameters, body, a header, method, uploaded file name), match (contains, starts or ends with, equals, regex, libinjection SQLi or XSS), block or observe. Each rule becomes a file in `/etc/crowdsec/appsec-rules/`.
 - **Export and import** of all plugin rule settings (durations, captcha without its secret, exclusions, rule modes, custom rules, observed scenarios, allowlist) as one JSON file.
 - **IP card**: every attack of an address, the requests that triggered the rules (site, method, path, status, user agent), its traffic over 31 days, the exact ban end time, and buttons to change the ban duration, unban, ban or allowlist.
-- **Window**: sections on the left (Status, Protection, Attacks, Traffic, Scenarios, Logs), tabs inside each section.
+- **Firewall bouncer (nftables)**, installed and switched from the window: bans apply to the whole server (SSH, mail, the panel, any port), not only to sites. Only the `input` hook by default; `forward` (Docker published ports) is a separate switch, because through it the shared blocklist would also cut replies to VPN clients running in Docker. On install your current IP goes to the allowlist, and the setup stops the bouncer if that IP somehow ends up in the block set.
+- **Watchdog and Telegram notifications**: every 5 minutes a timer checks CrowdSec, the firewall bouncer and the nginx bouncer, restarts a service that went down and writes to your Telegram bot once per state change. Optional alerts on attack surges and a daily digest.
+- **Status overview**: attacks in the last 24 hours by hour, active bans, the community blocklist size, AppSec blocks, top scenarios and countries. The window refreshes itself every 3 seconds with a light, cached request.
+- **Lists**: per-site people, bots and attacks for the last 24 hours, protect or unprotect all sites at once, attacks grouped by IP, scenario or country, ban search and bulk unban, log highlighting and filtering, a cleanup tab for folders and logs left behind by removed sites.
+- **Window**: sections on the left (Status, Protection, Attacks, Traffic, Scenarios, Logs), tabs inside each section; on a narrow screen the menu collapses to icons.
 - **Traffic**: a collector reads the access logs every 10 minutes and splits requests into people, bots and service traffic (uptime monitors, the server itself, Docker networks, allowlisted IPs). That last class is usually what turns an empty site into "thousands of visits" in other statistics. A "person" that sends 20+ requests a day with 80%+ errors (path scanning), or that CrowdSec has a decision on (a local ban or the community blocklist), is moved to bots, retroactively for that day. Totals, an hourly or daily chart, a per-site table, top IPs (with a "scanner?" hint and ban buttons), pages, 404s, referrers and user agents.
 - **Log rotation**: `/www/wwwlogs/*.log` daily, 14 days by default (7 to 90), compressed, with `nginx -s reopen`. It is not turned on if the panel cron already cuts the logs.
 
@@ -58,6 +62,8 @@ The window follows the panel language (Russian or English) and theme.
 | `/etc/crowdsec/profiles.yaml` | ban durations and captcha; the original is saved to the plugin data folder and restored on uninstall |
 | `/etc/crowdsec/parsers/s02-enrich/aapanel-exclusions.yaml`, `/etc/crowdsec/appsec-configs/aapanel-waf.yaml` | exclusions and AppSec rule modes (only while there is something to put there) |
 | `/etc/systemd/system/crowdsec-waf-traffic.{service,timer}` | traffic collector |
+| `/etc/systemd/system/crowdsec-waf-watchdog.{service,timer}` | watchdog and notifications |
+| package `crowdsec-firewall-bouncer-nftables`, nftables tables `crowdsec` / `crowdsec6` | firewall bouncer (only if you install it from the window) |
 | `/etc/logrotate.d/aapanel-wwwlogs` | log rotation |
 | `/www/server/panel/data/crowdsec_waf/` | plugin settings, job logs, traffic database, nginx config backups |
 

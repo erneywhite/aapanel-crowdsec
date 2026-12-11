@@ -26,6 +26,8 @@ import cs_core as core  # noqa: E402
 import cs_nginx as nginx  # noqa: E402
 import cs_traffic as traffic  # noqa: E402
 import cs_rules as rules  # noqa: E402
+import cs_firewall as firewall  # noqa: E402
+import cs_watch as watch  # noqa: E402
 from cs_i18n import _  # noqa: E402
 
 KEY_URL = 'https://packagecloud.io/crowdsec/crowdsec/gpgkey'
@@ -241,6 +243,8 @@ def setup():
     wait_lapi()
     connect_nginx(settings)
     setup_traffic(settings)
+    say(_('Включаю сторожа (таймер %s)', watch.UNIT))
+    watch.ensure_timer()
     say(_('Готово. Защиту сайтов включайте на вкладке «Сайты».'))
 
 
@@ -330,13 +334,49 @@ def uninstall():
     shutil.rmtree(nginx.LUA_HOME, ignore_errors=True)
     traffic.remove_timer()
     traffic.set_rotation(False)
+    watch.remove_timer()
     say(_('Плагин отключён от nginx. CrowdSec остался установлен.'))
+
+
+def install_firewall():
+    """Firewall-баунсер nftables. Сначала белый список для адреса администратора, потом пакет,
+    потом проверка, что этот адрес не попал в наборы блокировки (иначе баунсер сразу останавливаем)."""
+    settings = core.load_settings()
+    fw = settings.get('firewall') or {}
+    admin = fw.get('admin_ip') or ''
+    core.ensure_allowlist()
+    if admin:
+        have = {i['value'] for i in core.allowlist_items() or []}
+        if admin not in have:
+            core.cscli(['allowlists', 'add', core.ALLOWLIST, admin, '-d', 'admin (firewall setup)'])
+            say(_('Ваш адрес %s добавлен в белый список, чтобы файрвол его не закрыл', admin))
+    if not firewall.installed():
+        ensure_repo()
+        ensure_pin()
+        sh(['apt-get', 'update', '-o', 'Dir::Etc::sourcelist=' + SOURCE_LIST,
+            '-o', 'Dir::Etc::sourceparts=-', '-o', 'APT::Get::List-Cleanup=0'], 300)
+        say(_('Устанавливаю %s', firewall.PACKAGE))
+        sh(['apt-get', 'install', '-y'] + APT_OPTS + [firewall.PACKAGE], 600)
+    if not firewall.installed():
+        raise StepError(_('Пакет %s не установился', firewall.PACKAGE))
+    firewall.write_hooks(bool(fw.get('forward')))
+    say(_('Хуки nftables: %s', 'input, forward' if fw.get('forward') else 'input'))
+    firewall.enable(True)
+    time.sleep(12)  # первая выгрузка решений из LAPI
+    st = firewall.status()
+    if st['service'] != 'active':
+        raise StepError(_('Служба %s не запустилась: %s', firewall.SERVICE, st['service']))
+    if admin and firewall.contains(admin):
+        firewall.enable(False)
+        raise StepError(_('Ваш адрес %s оказался в наборе блокировки, firewall-баунсер остановлен. Проверьте белый список.', admin))
+    counts = st['counts'] or {}
+    say(_('Firewall-баунсер работает. Адресов в блокировке: IPv4 %d, IPv6 %d', counts.get('crowdsec', 0), counts.get('crowdsec6', 0)))
 
 
 def main(argv):
     kind = argv[1] if len(argv) > 1 else ''
     steps = {'setup': setup, 'appsec': apply_appsec, 'uninstall': uninstall,
-             'traffic': collect_traffic, 'rotate': rotate_now}
+             'traffic': collect_traffic, 'rotate': rotate_now, 'firewall': install_firewall}
     if kind not in steps:
         print('usage: cs_setup.py setup|appsec')
         return 2
