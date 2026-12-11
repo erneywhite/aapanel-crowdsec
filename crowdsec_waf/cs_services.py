@@ -422,6 +422,18 @@ def set_mysql_verbosity(level):
         raise core.CsError(_('MySQL не принял настройку'))
 
 
+def firewall_step(active):
+    """Звено «баны»: работает ли firewall-баунсер. Не установлен и упал — разные тексты, у первого кнопка установки."""
+    if active:
+        return {'key': 'firewall', 'ok': True, 'text': _('Баны действуют на весь сервер (firewall-баунсер)')}
+    import cs_firewall
+    if not cs_firewall.installed():
+        return {'key': 'firewall', 'ok': False, 'fix': 'firewall',
+                'text': _('Firewall-баунсер не установлен: баны по этой службе ничего не блокируют')}
+    return {'key': 'firewall', 'ok': False,
+            'text': _('Firewall-баунсер не работает: баны по этой службе ничего не блокируют')}
+
+
 def panel_chain(firewall_active):
     """Защита входа в панель: безопасный вход, 2FA, порт, своё условие бана, firewall-баунсер.
     Секрет 2FA не читаем: смотрим только, есть ли файл."""
@@ -438,9 +450,7 @@ def panel_chain(firewall_active):
     rule = rule_settings().get('panel')
     steps.append({'key': 'rule', 'ok': True if rule else None,
                   'text': _('Бан после %d отказов за %d мин', rule['attempts'], rule['minutes']) if rule else _('Своё условие бана не задано')})
-    steps.append({'key': 'firewall', 'ok': firewall_active,
-                  'text': _('Баны действуют на весь сервер (firewall-баунсер)') if firewall_active else
-                  _('Firewall-баунсер не работает: баны по этой службе ничего не блокируют')})
+    steps.append(firewall_step(firewall_active))
     return steps
 
 
@@ -486,9 +496,7 @@ def chain(svc, cols=None, acq=None, firewall_active=None):
     if firewall_active is None:
         import cs_firewall
         firewall_active = core.service_state(cs_firewall.SERVICE) == 'active'
-    steps.append({'key': 'firewall', 'ok': firewall_active,
-                  'text': _('Баны действуют на весь сервер (firewall-баунсер)') if firewall_active else
-                  _('Firewall-баунсер не работает: баны по этой службе ничего не блокируют')})
+    steps.append(firewall_step(firewall_active))
     return steps
 
 

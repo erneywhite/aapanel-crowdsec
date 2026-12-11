@@ -1470,7 +1470,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       var cls = c.ok === true ? 'ok' : c.ok === false ? 'bad' : 'warn';
       return '<div class="csw-link ' + cls + '"' + (full ? '' : ' title="' + esc(c.text) + '"') + '><span class="dot"></span>' +
         (full ? '<span>' + esc(c.text) + '</span>' : '<span>' + esc(stepName(c.key)) + '</span>') +
-        (c.fix && full ? ' <button class="csw-btn sm" data-svc-fix="' + esc(c.fix) + '" data-svc="' + esc(sid) + '">' + esc(t('Исправить')) + '</button>' : '') + '</div>';
+        (c.fix && full ? ' <button class="csw-btn sm" data-svc-fix="' + esc(c.fix) + '" data-svc="' + esc(sid) + '">' + esc(c.fix === 'firewall' ? t('Установить') : t('Исправить')) + '</button>' : '') + '</div>';
     }).join('') + '</div>';
   }
 
@@ -2749,6 +2749,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   $root.on('click', '#csw-login-status button', function () { state.loginStatus = $(this).data('st'); loadLogins(); });
   $root.on('keydown', '#csw-login-q', function (e) { if (e.key === 'Enter') { state.loginQ = this.value; loadLogins(); } });
   $root.on('click', '[data-svc-fix]', function () {
+    // firewall-баунсер ставится задачей с карточки на «Статусе»: ведём туда
+    if ($(this).attr('data-svc-fix') === 'firewall') { showSub('status', 'overview'); return; }
     busy(api('service_fix', { service: $(this).attr('data-svc'), fix: $(this).attr('data-svc-fix') })).then(done).then(function () { loadService(); }, function () {});
   });
   $root.on('click', '[data-login-ban]', function () {
