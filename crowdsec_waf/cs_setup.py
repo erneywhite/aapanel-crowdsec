@@ -67,6 +67,14 @@ labels:
   type: mysql
 '''
 PUREFTPD_COLLECTION = 'fulljackz/pureftpd'
+PGSQL_ACQUIS = '/etc/crowdsec/acquis.d/aapanel-pgsql.yaml'
+PGSQL_ACQUIS_TEXT = '''# aaPanel CrowdSec WAF: PostgreSQL logs written by aaPanel's PostgreSQL
+source: file
+filenames:
+  - /www/server/pgsql/logs/postgresql-*.log
+labels:
+  type: postgres
+'''
 
 
 def setup_services():
@@ -77,6 +85,11 @@ def setup_services():
     if os.path.isdir('/www/server/data'):
         if ensure_file(MYSQL_ACQUIS, MYSQL_ACQUIS_TEXT):
             say(_('Логи MySQL aaPanel подключены: /www/server/data/*.err'))
+    if os.path.exists('/www/server/pgsql/bin/postgres'):
+        if ensure_collections(['crowdsecurity/pgsql']):
+            say(_('Защита PostgreSQL: коллекция %s', 'crowdsecurity/pgsql'))
+        if ensure_file(PGSQL_ACQUIS, PGSQL_ACQUIS_TEXT):
+            say(_('Логи PostgreSQL подключены'))
     dedupe_acquisition()
     ensure_messages_rotation()
 

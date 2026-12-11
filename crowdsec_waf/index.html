@@ -372,6 +372,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       <button data-sub="ftp">FTP</button>
       <button data-sub="mail">Почта</button>
       <button data-sub="mysql">MySQL</button>
+      <button data-sub="pgsql">PostgreSQL</button>
       <button data-sub="pma">phpMyAdmin</button>
     </div>
     <div class="csw-panes">
@@ -379,7 +380,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       <div class="csw-note">Защита службы держится на цепочке: служба работает, CrowdSec знает её сценарии (коллекция), читает её лог, порт не торчит наружу без нужды, а баны режет firewall-баунсер на весь сервер. Где цепочка рвётся, там красная отметка.</div>
       <div id="csw-svc-overview"><div class="csw-empty">Загрузка…</div></div>
     </div>
-    <div class="csw-sub" data-sub="svc" data-also="panel ssh ftp mail mysql pma">
+    <div class="csw-sub" data-sub="svc" data-also="panel ssh ftp mail mysql pgsql pma">
       <div id="csw-svc"><div class="csw-empty">Загрузка…</div></div>
     </div>
     </div>
@@ -637,6 +638,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Активных банов': 'Active bans',
     'Атаки и баны': 'Attacks and bans',
     'безопасный вход': 'security entrance',
+    'лог PostgreSQL': 'PostgreSQL log',
     'условие бана': 'ban condition',
     'Запросов мимо безопасного входа': 'Requests past the security entrance',
     'с {n} адресов, ответ 403': 'from {n} addresses, answered 403',
@@ -1461,7 +1463,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   // ---------------------------------------------------------------- службы
 
   function stepName(k) {
-    return { running: t('служба'), collection: t('коллекция'), log: t('лог'), verbosity: t('лог MySQL'), port: t('порт'), firewall: t('баны'),
+    return { running: t('служба'), collection: t('коллекция'), log: t('лог'), verbosity: t('лог MySQL'), prefix: t('лог PostgreSQL'), port: t('порт'), firewall: t('баны'),
              entrance: t('безопасный вход'), tfa: '2FA', rule: t('условие бана') }[k] || k;
   }
 
@@ -1496,7 +1498,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     if (!c) return '<td class="csw-muted">—</td>';
     var ok = c.ok, text = c.text, label;
     if (key === 'log') {
-      var v = steps.filter(function (x) { return x.key === 'verbosity'; })[0];
+      var v = steps.filter(function (x) { return x.key === 'verbosity' || x.key === 'prefix'; })[0];
       if (v && v.ok === false && ok !== false) { ok = false; text += '. ' + v.text; }
       label = ok === false ? (v && v.ok === false && c.ok !== false ? t('без входов') : t('не читается')) : t('читается');
     } else if (key === 'running') label = ok ? t('работает') : t('остановлена');

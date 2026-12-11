@@ -346,6 +346,14 @@ class crowdsec_waf_main:
             cs_setup.setup_services()
             core.run(['systemctl', 'reload', 'crowdsec'], 60)
             return ok(msg=_('Логи MySQL aaPanel подключены: /www/server/data/*.err'))
+        if fix == 'pgsql_prefix' and sid == 'pgsql':
+            services.set_pgsql_prefix()
+            return ok(msg=_('PostgreSQL теперь пишет адрес клиента в лог'))
+        if fix == 'pgsql_log' and sid == 'pgsql':
+            import cs_setup
+            cs_setup.setup_services()
+            core.run(['systemctl', 'reload', 'crowdsec'], 60)
+            return ok(msg=_('Логи PostgreSQL подключены'))
         if fix == 'mysql_verbosity' and sid == 'mysql':
             services.set_mysql_verbosity(3)
             return ok(msg=_('MySQL теперь пишет неудачные входы в лог'))

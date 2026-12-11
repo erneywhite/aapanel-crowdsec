@@ -156,5 +156,19 @@ class Configured(unittest.TestCase):
         self.assertFalse(sv.configured(['/var/log/mail.log'], pats))
 
 
+class Pgsql(unittest.TestCase):
+
+    def test_logins(self):
+        x = sv.parse_login('pgsql', '2026-12-12 01:00:00.123 EET [1234] 203.0.113.5 postgres@postgres FATAL:  password authentication failed for user "postgres"')
+        self.assertEqual((x['ok'], x['ip'], x['user'], x['method']), (False, '203.0.113.5', 'postgres', 'password'))
+        x = sv.parse_login('pgsql', '2026-12-12 01:00:00.123 EET [1234] 203.0.113.5(51234) app@shop LOG:  connection authorized: user=app database=shop')
+        self.assertEqual((x['ok'], x['ip'], x['user']), (True, '203.0.113.5', 'app'))
+        self.assertIsNone(sv.parse_login('pgsql', '2026-12-11 11:41:13.386 EET [100220] LOG:  checkpoint starting: time'))
+        ss = ('tcp LISTEN 0 200 127.0.0.1:5432 0.0.0.0:*\ntcp LISTEN 0 200 [::1]:5432 [::]:*\n'
+              'tcp LISTEN 0 511 0.0.0.0:22 0.0.0.0:*\ntcp LISTEN 0 511 127.0.0.1:22 0.0.0.0:*')
+        self.assertEqual(sv.local_ports(ss), {5432})
+        self.assertIn("pgsql_failed_auth", sv.render_scenario('pgsql', {'attempts': 5, 'minutes': 10, 'duration': '4h'}))
+
+
 if __name__ == '__main__':
     unittest.main()

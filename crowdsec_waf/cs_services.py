@@ -34,6 +34,9 @@ SERVICES = [
      'logs': ['/var/log/mail.log', '/var/log/syslog'], 'ports': [25, 465, 587, 110, 143, 993, 995]},
     {'id': 'mysql', 'title': 'MySQL', 'units': ['mysqld', 'mysql'], 'collections': ['crowdsecurity/mysql'],
      'scenarios': ['crowdsecurity/mysql-bf'], 'logs': ['/www/server/data/*.err'], 'ports': [3306, 33060]},
+    {'id': 'pgsql', 'title': 'PostgreSQL', 'units': ['postgresql', 'pgsql'], 'collections': ['crowdsecurity/pgsql'],
+     'scenarios': ['crowdsecurity/pgsql-bf', 'crowdsecurity/pgsql-user-enum'], 'logs': ['/www/server/pgsql/logs/postgresql-*.log'],
+     'ports': [5432]},
     {'id': 'pma', 'title': 'phpMyAdmin', 'units': [], 'collections': ['crowdsecurity/nginx'],
      'scenarios': [], 'logs': ['/www/wwwlogs/access.log'], 'ports': [887, 888]},
 ]
@@ -76,9 +79,14 @@ LOGIN_RULES = {
     'mysql': [
         (re.compile(r"Access denied for user '([^']*)'@'([^']*)'"), False, ('user', 'ip')),
     ],
+    # нужен log_line_prefix с %h (адрес клиента): '%m [%p] %h %u@%d '
+    'pgsql': [
+        (re.compile(r'\[\d+\] ([0-9a-fA-F.:\[\]]+)(?:\(\d+\))? \S*@\S* FATAL:  (\w+) authentication failed for user "([^"]*)"'), False, ('ip', 'method', 'user')),
+        (re.compile(r'\[\d+\] ([0-9a-fA-F.:\[\]]+)(?:\(\d+\))? \S*@\S* LOG:  connection authorized: user=(\S+)'), True, ('ip', 'user')),
+    ],
 }
 LOGIN_FILES = {'ssh': ['/var/log/auth.log'], 'ftp': ['/var/log/syslog'], 'mail': ['/var/log/mail.log'],
-               'mysql': ['/www/server/data/*.err']}
+               'mysql': ['/www/server/data/*.err'], 'pgsql': ['/www/server/pgsql/logs/postgresql-*.log']}
 
 ISO_RE = re.compile(r'^(\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d)(?:\.\d+)?(Z|[+-]\d\d:?\d\d)?')
 SYSLOG_RE = re.compile(r'^([A-Z][a-z]{2}) +(\d{1,2}) (\d\d:\d\d:\d\d)')
@@ -291,6 +299,8 @@ def present(svc):
         return os.path.exists('/www/server/pure-ftpd') or os.path.exists('/etc/init.d/pure-ftpd')
     if svc['id'] == 'mysql':
         return os.path.exists('/www/server/mysql/bin/mysqld')
+    if svc['id'] == 'pgsql':
+        return os.path.exists(PGSQL + '/bin/postgres')
     for u in svc['units']:
         if core.service_state(u) != 'absent':
             return True
@@ -302,6 +312,9 @@ def running(svc):
         return True  # этот код и выполняется внутри панели
     if svc['id'] == 'pma':
         return core.service_state('nginx') == 'active' or bool(core.run(['pgrep', '-x', 'nginx'], 5)[0] == 0)
+    if svc['id'] == 'pgsql':
+        # aaPanel запускает PostgreSQL своим скриптом, юнит pgsql.service при этом может быть inactive
+        return core.run(['pgrep', '-x', 'postgres'], 5)[0] == 0
     return any(core.service_state(u) == 'active' for u in svc['units'])
 
 
@@ -395,6 +408,47 @@ def set_fail2ban(enabled, jail='sshd'):
         raise core.CsError(_('fail2ban не перезагрузился: %s', (err or out).strip()[-300:]))
 
 
+PGSQL = '/www/server/pgsql'
+PGSQL_ACQUIS = '/etc/crowdsec/acquis.d/aapanel-pgsql.yaml'
+PGSQL_PREFIX = '%m [%p] %h %u@%d '
+
+
+def pgsql_query(sql):
+    """Запрос от пользователя postgres через peer-вход (как настраивает aaPanel). None, если не вышло."""
+    code, out, __ = core.run(['runuser', '-u', 'postgres', '--', PGSQL + '/bin/psql', '-At', '-c', sql], 20)
+    return out.strip() if code == 0 else None
+
+
+def pgsql_prefix():
+    return pgsql_query('show log_line_prefix')
+
+
+def set_pgsql_prefix():
+    """Адрес клиента в префикс строки лога: без него парсер CrowdSec не видит отказы. Перечитывается без перезапуска."""
+    if pgsql_query("ALTER SYSTEM SET log_line_prefix = '%s'" % PGSQL_PREFIX) is None or pgsql_query('SELECT pg_reload_conf()') is None:
+        raise core.CsError(_('PostgreSQL не принял настройку'))
+    if (pgsql_prefix() or '').strip() != PGSQL_PREFIX.strip():  # psql обрезает хвостовой пробел
+        raise core.CsError(_('PostgreSQL не принял настройку'))
+
+
+def local_ports(ss_out=None):
+    """Порты, которые слушают только loopback: снаружи до них не достучаться."""
+    if ss_out is None:
+        ss_out = core.run(['ss', '-ltnuH'], 20)[1]
+    seen = {}
+    for line in ss_out.splitlines():
+        parts = line.split()
+        if len(parts) < 5:
+            continue
+        m = re.match(r'^(.*):(\d+)$', parts[4])
+        if not m:
+            continue
+        host, port = m.group(1).strip('[]'), int(m.group(2))
+        loop = host.startswith('127.') or host == '::1' or host.startswith('::ffff:127.')
+        seen[port] = seen.get(port, True) and loop
+    return {p for p, loop in seen.items() if loop}
+
+
 def mysql_query(sql):
     import sys
     if '/www/server/panel/class' not in sys.path:
@@ -471,7 +525,9 @@ def chain(svc, cols=None, acq=None, firewall_active=None):
                   'text': _('Коллекция %s', ', '.join(svc['collections'])) if not missing else _('Нет коллекции %s', ', '.join(missing)),
                   'fix': 'collection' if missing else None})
     log = log_state(svc, acq)
-    if svc['id'] == 'mysql' and not os.path.exists(MYSQL_ACQUIS):
+    if svc['id'] == 'pgsql' and not os.path.exists(PGSQL_ACQUIS):
+        steps.append({'key': 'log', 'ok': False, 'text': _('CrowdSec не читает логи PostgreSQL'), 'fix': 'pgsql_log'})
+    elif svc['id'] == 'mysql' and not os.path.exists(MYSQL_ACQUIS):
         steps.append({'key': 'log', 'ok': False, 'text': _('CrowdSec не читает логи MySQL aaPanel'), 'fix': 'mysql_log'})
     elif not log['files'] and configured(svc['logs']):
         # источник подключён, но с перезапуска CrowdSec в лог ничего не писали: счётчики начинаются с нуля
@@ -488,10 +544,19 @@ def chain(svc, cols=None, acq=None, firewall_active=None):
                       'text': _('MySQL пишет неудачные входы в лог') if v and v >= 3 else
                       _('MySQL не пишет неудачные входы (log_error_verbosity = %s)', v if v is not None else '?'),
                       'fix': 'mysql_verbosity' if v is not None and v < 3 else None})
+    if svc['id'] == 'pgsql':
+        p = pgsql_prefix()
+        good = bool(p) and '%h' in p
+        steps.append({'key': 'prefix', 'ok': good if p is not None else None,
+                      'text': _('PostgreSQL пишет адрес клиента в лог') if good else
+                      _('В логе PostgreSQL нет адреса клиента (log_line_prefix = %s)', p if p is not None else '?'),
+                      'fix': 'pgsql_prefix' if p is not None and not good else None})
     ports = port_states(service_ports(svc))
-    exposed = [p for p in ports if p['state'] == 'open']
+    local = local_ports()
+    exposed = [p for p in ports if p['state'] == 'open' and p['port'] not in local]
     steps.append({'key': 'port', 'ok': None if exposed else True, 'ports': ports,
                   'text': _('Порты открыты всем: %s', ', '.join(str(p['port']) for p in exposed)) if exposed else
+                  _('Слушает только localhost, снаружи недоступен') if ports and all(p['port'] in local for p in ports) else
                   _('Порты только для белого списка')})
     if firewall_active is None:
         import cs_firewall
@@ -565,6 +630,7 @@ FAIL_FILTERS = {
     'mail': "(evt.Meta.log_type == 'dovecot_logs' && evt.Meta.dovecot_login_result == 'auth_failed')"
             " || evt.Meta.log_type_enh == 'spam-attempt'",
     'mysql': "evt.Meta.log_type == 'mysql_failed_auth'",
+    'pgsql': "evt.Meta.log_type == 'pgsql_failed_auth'",
 }
 SCENARIO_DIR = '/etc/crowdsec/scenarios'
 SCENARIO_PREFIX = 'aapanel-svc-'
