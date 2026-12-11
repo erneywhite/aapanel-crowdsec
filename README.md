@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/erneywhite/aapanel-crowdsec/actions/workflows/tests.yml/badge.svg)](https://github.com/erneywhite/aapanel-crowdsec/actions/workflows/tests.yml)
 
-A free WAF plugin for [aaPanel](https://www.aapanel.com/) built on [CrowdSec](https://www.crowdsec.net/). It installs CrowdSec, plugs a Lua bouncer into the nginx that aaPanel builds, turns on AppSec (virtual patching, generic rules and, if you want, OWASP CRS) and gives you a window in the panel to run it all. It also has site traffic statistics that tell people, bots and monitoring apart, and daily rotation of site logs.
+A free WAF plugin for [aaPanel](https://www.aapanel.com/) built on [CrowdSec](https://www.crowdsec.net/). It installs CrowdSec, plugs a Lua bouncer into the nginx that aaPanel builds, turns on AppSec (virtual patching, generic rules and, if you want, OWASP CRS) and gives you a window in the panel to run it all. Beyond the sites it covers the server services (the panel login, SSH, FTP, mail, MySQL, phpMyAdmin) with login journals and ban conditions, and controls which ports are visible from outside, Docker ones included. It also has site traffic statistics that tell people, bots and monitoring apart, and daily rotation of site logs.
 
 [Русская версия](README.ru.md)
 
@@ -11,7 +11,7 @@ A free WAF plugin for [aaPanel](https://www.aapanel.com/) built on [CrowdSec](ht
 ## What it does
 
 - **Installs CrowdSec** from the official packagecloud repository. The repository key is checked against a pinned fingerprint (`6A89E3C2303A901A889971D3376ED5326E93CD0C`) before apt trusts it, and an apt pin keeps the Ubuntu ESM build (1.4.6, no AppSec) from winning.
-- **Reads the access logs of every aaPanel site** (`/www/wwwlogs/*.log`) and `auth.log`, with the nginx, http-cve, base-http-scenarios and sshd collections.
+- **Reads the access logs of every aaPanel site** (`/www/wwwlogs/*.log`) and the system logs, with the nginx, http-cve, base-http-scenarios, sshd, postfix, dovecot, mysql and pure-ftpd collections. A source that repeats another one (`/var/log/messages`, `mail.log` when syslog already has mail) is dropped from acquisition, so every failed login is counted once.
 - **Blocks at the nginx level** with [lua-cs-bouncer](https://github.com/crowdsecurity/lua-cs-bouncer) in stream mode: decisions are pulled into nginx memory every 10 seconds, requests never wait for the Local API. Protection is turned on per site.
 - **AppSec**: virtual patches for known CVEs and generic rules block attacks in the request itself. OWASP CRS can be added in out-of-band mode (alerts only, no blocking), because CRS is noisy on WordPress and admin panels.
 - **Ban durations**: the default ban length and progressive bans (repeat offenders get the next step, for example 4 h → 1 day → 1 week), through a managed `profiles.yaml`.
@@ -24,11 +24,11 @@ A free WAF plugin for [aaPanel](https://www.aapanel.com/) built on [CrowdSec](ht
 - **Firewall bouncer (nftables)**, installed and switched from the window: bans apply to the whole server (SSH, mail, the panel, any port), not only to sites. Only the `input` hook by default; `forward` (Docker published ports) is a separate switch, because through it the shared blocklist would also cut replies to VPN clients running in Docker. On install your current IP goes to the allowlist, and the setup stops the bouncer if that IP somehow ends up in the block set.
 - **Services**: the aaPanel login itself, SSH, FTP (pure-ftpd), mail (Postfix and Dovecot), MySQL and phpMyAdmin each get a tab. The overview shows the protection chain of every service: it runs, CrowdSec has its collection and reads its log, its port is not exposed without need, bans are enforced server-wide by the firewall bouncer. A broken link is marked red and most can be fixed with one button. Each service has a login journal for the last 24 hours (successful and failed logins, most active addresses and tried logins, failures by hour, a quick ban), its attacks and bans, a ban condition of its own (N failed logins in M minutes, ban for T: a separate CrowdSec scenario plus a profile that also applies T to the hub scenarios of the service), observe mode for its scenarios and its ports. For the panel the journal comes from its own login database, the chain checks the security entrance, two-factor authentication and the panel port, the window counts requests that hit the panel port past the security entrance, and the ban condition is enforced by the watchdog every 5 minutes. For SSH the window shows the fail2ban sshd jail and can turn it off once CrowdSec covers SSH. On install the plugin adds the pure-ftpd collection and reads MySQL error logs where aaPanel keeps them.
 - **Open ports**: everything visible from outside in one table: listening sockets, ufw rules with nothing behind them, Docker published ports and the containers they lead to, bind addresses. Each port can be open to everyone, limited to the allowlist, or closed (internal networks and the server itself only), with an nftables table of its own that drops packets before ufw and is restored at boot. SSH and the panel port can only be limited to the allowlist, and only while your current address is in it. Docker published ports bypass ufw and the input hook, so the plugin closes them on the forward hook by the original port kept in conntrack; container replies and outgoing traffic are not affected.
-- **Watchdog and Telegram notifications**: every 5 minutes a timer checks CrowdSec, the firewall bouncer and the nginx bouncer, restarts a service that went down and writes to your Telegram bot once per state change. Optional alerts on attack surges and a daily digest.
+- **Watchdog and Telegram notifications**: every 5 minutes a timer checks CrowdSec, the firewall bouncer and the nginx bouncer, restarts a service that went down and writes to your Telegram bot once per state change. Optional alerts on attack surges and a daily digest. The watchdog also enforces the panel login ban condition and reports those bans.
 - **Live traffic**: with the 24-hour period open, the window asks for fresh numbers every 6 seconds and the server reads the new log lines before answering.
 - **Status overview**: attacks in the last 24 hours by hour, active bans, the community blocklist size, AppSec blocks, top scenarios and countries. The window refreshes itself every 3 seconds with a light, cached request.
 - **Lists**: per-site people, bots and attacks for the last 24 hours, protect or unprotect all sites at once, attacks grouped by IP, scenario or country, ban search and bulk unban, log highlighting and filtering, a cleanup tab for folders and logs left behind by removed sites.
-- **Window**: sections on the left (Status, Protection, Attacks, Traffic, Scenarios, Logs), tabs inside each section; on a narrow screen the menu collapses to icons.
+- **Window**: sections on the left (Status, Protection, Services, Attacks, Traffic, Scenarios, Logs), tabs inside each section; on a narrow screen the menu collapses to icons.
 - **Traffic**: a collector reads the access logs every 10 minutes and splits requests into people, bots and service traffic (uptime monitors, the server itself, Docker networks, allowlisted IPs). That last class is usually what turns an empty site into "thousands of visits" in other statistics. A "person" that sends 20+ requests a day with 80%+ errors (path scanning), or that CrowdSec has a decision on (a local ban or the community blocklist), is moved to bots, retroactively for that day. Totals, an hourly or daily chart, a per-site table, top IPs (with a "scanner?" hint and ban buttons), pages, 404s, referrers and user agents.
 - **Log rotation**: `/www/wwwlogs/*.log` daily, 14 days by default (7 to 90), compressed, with `nginx -s reopen`. It is not turned on if the panel cron already cuts the logs.
 
@@ -44,6 +44,12 @@ Sites are not protected until you turn them on. The plugin adds the server's own
 
 ![Custom AppSec rules](docs/screenshots/custom-rules.png)
 
+![Services: the protection chain of every service](docs/screenshots/services.png)
+
+![SSH: login journal for the last 24 hours](docs/screenshots/service-ssh.png)
+
+![Open ports: who listens, ufw, Docker, access](docs/screenshots/ports.png)
+
 ## Requirements
 
 - aaPanel 8 on Debian or Ubuntu with systemd (tested on aaPanel 8.0.8, Ubuntu 24.04, nginx 1.31).
@@ -54,6 +60,8 @@ Sites are not protected until you turn them on. The plugin adds the server's own
   ```
 
   Without Lua the plugin still installs CrowdSec and shows attacks, but it cannot block requests. To add Lua, recompile nginx in aaPanel (App Store → Nginx → Compile) with a custom module that adds `ngx_devel_kit` and `lua-nginx-module`. One known trap: aaPanel's `nginx.sh` decides the CPU is ARM if `uname -a` contains "arm", so a host name like `farm.example.com` silently drops Lua from the build.
+
+  The bouncer also needs the `cjson` Lua module. Some aaPanel builds of nginx do not have it; then the plugin installs the `lua-cjson` package from the distribution repository and adds its path to the bouncer.
 
 ## Install
 
@@ -72,6 +80,7 @@ The window follows the panel language (Russian or English) and theme.
 | `/etc/crowdsec/acquis.d/aapanel.yaml`, `aapanel-appsec.yaml` | site logs and the AppSec listener on `127.0.0.1:7422` |
 | `/etc/crowdsec/bouncers/aapanel-nginx.conf` | bouncer settings and its LAPI key (mode 600) |
 | `/usr/local/lib/aapanel-crowdsec/` | Lua libraries and the ban page, readable by nginx workers |
+| package `lua-cjson` | only if nginx has no `cjson` module of its own |
 | `/www/server/panel/vhost/nginx/0.crowdsec_waf.conf` | http level: shared dict, `init_by_lua`, `init_worker_by_lua` |
 | `/www/server/panel/vhost/nginx/extension/<site>/crowdsec_waf.conf` | `access_by_lua` for a protected site |
 | `/etc/crowdsec/profiles.yaml` | ban durations and captcha; the original is saved to the plugin data folder and restored on uninstall |
