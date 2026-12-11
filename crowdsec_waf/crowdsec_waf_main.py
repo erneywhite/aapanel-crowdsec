@@ -335,6 +335,11 @@ class crowdsec_waf_main:
         logs, domains = rules.site_maps()
         ex = rules.check_exclusion(self._json_arg(get, 'exclusion'), set(domains))
         items = settings.get('exclusions') or []
+        if any(e.get('id') == ex['id'] for e in items):
+            # изменение: заменяем на месте, порядок списка сохраняется
+            settings['exclusions'] = [ex if e.get('id') == ex['id'] else e for e in items]
+            self._apply_rules(settings)
+            return ok(msg=_('Исключение изменено'))
         if len(items) >= 100:
             return err(_('Не больше 100 исключений'))
         settings['exclusions'] = items + [ex]

@@ -116,6 +116,7 @@ EN = {
     'Капча выключена, нарушители получают бан': 'Captcha is off, offenders get banned',
     'Не больше 100 исключений': 'No more than 100 exclusions',
     'Исключение добавлено': 'Exclusion added',
+    'Исключение изменено': 'Exclusion updated',
     'Исключение удалено': 'Exclusion removed',
     'Исключение не найдено': 'Exclusion not found',
     'Неизвестный режим правила': 'Unknown rule mode',

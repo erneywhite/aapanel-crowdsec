@@ -228,16 +228,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       <div class="csw-sub" data-sub="exclusions">
         <div class="csw-note">Исключения нужны против ложных срабатываний. Запросы, которые подходят под исключение, не учитываются в сценариях по логам и не проверяются AppSec. Достаточно указать что-то одно: сайт, начало пути или часть User-Agent; заполненные поля должны совпасть все сразу.</div>
         <div class="csw-bar">
-          <select class="csw-input" id="csw-ex-site" style="width:auto;max-width:220px"><option value="">Все сайты</option></select>
-          <input class="csw-input" id="csw-ex-path" placeholder="Путь начинается с, например /wp-admin/admin-ajax.php" maxlength="200" style="width:300px">
-          <input class="csw-input" id="csw-ex-ua" placeholder="User-Agent содержит" maxlength="200" style="width:180px">
-          <select class="csw-input" id="csw-ex-target" style="width:auto">
-            <option value="both">логи и AppSec</option>
-            <option value="logs">только логи</option>
-            <option value="appsec">только AppSec</option>
-          </select>
-          <input class="csw-input" id="csw-ex-comment" placeholder="Комментарий" maxlength="100" style="width:160px">
-          <button class="csw-btn main" data-act="ex-add">Добавить</button>
+          <span class="grow"></span>
+          <button class="csw-btn main" data-act="ex-new">Добавить исключение</button>
         </div>
         <div id="csw-excl"><div class="csw-empty">Загрузка…</div></div>
       </div>
@@ -670,10 +662,18 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Удалить правило {name}?': 'Remove rule {name}?',
 
     'Исключения': 'Exclusions',
+    'Добавить исключение': 'Add exclusion',
+    'Новое исключение': 'New exclusion',
+    'Изменить исключение': 'Edit exclusion',
+    'Путь начинается с': 'Path starts with',
+    'Можно ограничить исключение одним сайтом. «Все сайты»: действует везде.': 'The exclusion can be limited to one site. All sites: applies everywhere.',
+    'Начало пути без домена и параметров, например /api/webhook/. Пусто: любой путь.': 'The path prefix without the domain and parameters, for example /api/webhook/. Empty: any path.',
+    'Часть User-Agent, с учётом регистра. Пусто: любой. User-Agent легко подделать, поэтому лучше вместе с путём или сайтом.': 'Part of the User-Agent, case-sensitive. Empty: any. A User-Agent is easy to fake, so combine it with a path or a site.',
+    '«Только логи»: сценарии по логам не считают такие запросы. «Только AppSec»: запрос не проверяется правилами AppSec. Блокировки по уже выданным банам исключение не снимает.': 'Logs only: log scenarios do not count these requests. AppSec only: the request is not checked by AppSec rules. An exclusion does not lift bans that were already issued.',
+    'Заполненные поля должны совпасть все сразу. Нужно хотя бы одно: сайт, путь или User-Agent.': 'All filled fields must match at once. At least one is needed: a site, a path or a User-Agent.',
     'Сроки и капча': 'Durations and captcha',
     'Исключения нужны против ложных срабатываний. Запросы, которые подходят под исключение, не учитываются в сценариях по логам и не проверяются AppSec. Достаточно указать что-то одно: сайт, начало пути или часть User-Agent; заполненные поля должны совпасть все сразу.':
       'Exclusions fight false positives. Requests that match an exclusion are not counted by log scenarios and are not checked by AppSec. One field is enough: a site, a path prefix or part of the User-Agent; all filled fields must match at once.',
-    'Путь начинается с, например /wp-admin/admin-ajax.php': 'Path starts with, for example /wp-admin/admin-ajax.php',
     'User-Agent содержит': 'User-Agent contains',
     'логи и AppSec': 'logs and AppSec',
     'только логи': 'logs only',
@@ -1190,16 +1190,14 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   var TARGET_NAMES = { both: 'логи и AppSec', logs: 'только логи', appsec: 'только AppSec' };
 
   function renderExclusions() {
-    var R = state.rules, $sel = $('#csw-ex-site'), cur = $sel.val();
-    $sel.find('option:not(:first)').remove();
-    R.sites.forEach(function (s) { $sel.append($('<option>').val(s).text(s)); });
-    $sel.val(cur || '');
+    var R = state.rules;
     if (!R.exclusions.length) { $('#csw-excl').html('<div class="csw-empty">' + esc(t('Исключений нет')) + '</div>'); return; }
     var html = '<div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('Сайт')) + '</th><th>' + esc(t('Путь')) + '</th><th>User-Agent</th><th>' +
       esc(t('Где действует')) + '</th><th>' + esc(t('Комментарий')) + '</th><th></th></tr></thead><tbody>';
     R.exclusions.forEach(function (e) {
       html += '<tr><td>' + esc(e.site || t('все сайты')) + '</td><td class="mono">' + esc(e.path) + '</td><td class="mono">' + esc(e.ua) + '</td><td>' + esc(t(TARGET_NAMES[e.target] || e.target)) +
-        '</td><td>' + esc(e.comment) + '</td><td class="act"><button class="csw-btn sm danger" data-act="ex-remove" data-id="' + esc(e.id) + '">' + esc(t('Удалить')) + '</button></td></tr>';
+        '</td><td>' + esc(e.comment) + '</td><td class="act"><button class="csw-btn sm" data-act="ex-edit" data-id="' + esc(e.id) + '">' + esc(t('Изменить')) + '</button>' +
+        '<button class="csw-btn sm danger" data-act="ex-remove" data-id="' + esc(e.id) + '">' + esc(t('Удалить')) + '</button></td></tr>';
     });
     $('#csw-excl').html(html + '</tbody></table></div>');
   }
@@ -1293,6 +1291,40 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     var lib = /^libinjection/.test(match);
     $f.find('[name=value]').prop('disabled', lib).attr('placeholder', lib ? t('не нужно') : '');
     $f.find('.hint-match').text(t(MATCH_HINTS[match] || ''));
+  }
+
+  function openExclusionEditor(e) {
+    var edit = !!e, R = state.rules;
+    e = e || { site: '', path: '', ua: '', target: 'both', comment: '' };
+    var sites = '<option value="">' + esc(t('все сайты')) + '</option>' + R.sites.map(function (s) {
+      return '<option value="' + esc(s) + '"' + (s === e.site ? ' selected' : '') + '>' + esc(s) + '</option>';
+    }).join('');
+    var html = '<div class="csw csw-dlg" style="min-height:0"><div class="csw-rule-form">' +
+      '<span class="k">' + esc(t('Сайт')) + '</span><div><select class="csw-input" name="site">' + sites + '</select>' +
+      '<div class="hint">' + esc(t('Можно ограничить исключение одним сайтом. «Все сайты»: действует везде.')) + '</div></div>' +
+      '<span class="k">' + esc(t('Путь начинается с')) + '</span><div><input class="csw-input csw-mono" name="path" maxlength="200" placeholder="/wp-admin/admin-ajax.php" value="' + esc(e.path) + '">' +
+      '<div class="hint">' + esc(t('Начало пути без домена и параметров, например /api/webhook/. Пусто: любой путь.')) + '</div></div>' +
+      '<span class="k">' + esc(t('User-Agent содержит')) + '</span><div><input class="csw-input csw-mono" name="ua" maxlength="200" placeholder="MyMonitor/1.0" value="' + esc(e.ua) + '">' +
+      '<div class="hint">' + esc(t('Часть User-Agent, с учётом регистра. Пусто: любой. User-Agent легко подделать, поэтому лучше вместе с путём или сайтом.')) + '</div></div>' +
+      '<span class="k">' + esc(t('Где действует')) + '</span><div><select class="csw-input" name="target" style="max-width:260px">' + opts(TARGET_NAMES, e.target) + '</select>' +
+      '<div class="hint">' + esc(t('«Только логи»: сценарии по логам не считают такие запросы. «Только AppSec»: запрос не проверяется правилами AppSec. Блокировки по уже выданным банам исключение не снимает.')) + '</div></div>' +
+      '<span class="k">' + esc(t('Комментарий')) + '</span><div><input class="csw-input" name="comment" maxlength="100" value="' + esc(e.comment) + '"></div>' +
+      '</div><div class="hint" style="margin-top:12px;color:var(--a-muted)">' + esc(t('Заполненные поля должны совпасть все сразу. Нужно хотя бы одно: сайт, путь или User-Agent.')) + '</div></div>';
+    layer.open({
+      type: 1, title: edit ? t('Изменить исключение') : t('Новое исключение'), area: [Math.min(720, window.innerWidth - 40) + 'px', 'auto'],
+      content: html, btn: [t('Сохранить'), t('Отмена')], closeBtn: 2,
+      success: function (layero) { layero.find('[name=path]').focus(); },
+      yes: function (idx, layero) {
+        var $f = layero.find('.csw-rule-form');
+        var ex = { site: $f.find('[name=site]').val(), path: $f.find('[name=path]').val().trim(), ua: $f.find('[name=ua]').val().trim(),
+                   target: $f.find('[name=target]').val(), comment: $f.find('[name=comment]').val().trim() };
+        if (edit) ex.id = e.id;
+        busy(api('exclusion_add', { exclusion: JSON.stringify(ex) })).then(done).then(function () {
+          layer.close(idx);
+          loadRules('exclusions');
+        }, function () {});
+      }
+    });
   }
 
   function openRuleEditor(r) {
@@ -1819,13 +1851,9 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
         });
         break;
 
-      case 'ex-add':
-        var ex = { site: $('#csw-ex-site').val(), path: $('#csw-ex-path').val().trim(), ua: $('#csw-ex-ua').val().trim(),
-                   target: $('#csw-ex-target').val(), comment: $('#csw-ex-comment').val().trim() };
-        busy(api('exclusion_add', { exclusion: JSON.stringify(ex) })).then(done).then(function () {
-          $('#csw-ex-path, #csw-ex-ua, #csw-ex-comment').val('');
-          loadRules('exclusions');
-        }, function () {});
+      case 'ex-new': openExclusionEditor(null); break;
+      case 'ex-edit':
+        openExclusionEditor((state.rules.exclusions || []).filter(function (x) { return x.id === String($b.data('id')); })[0] || null);
         break;
       case 'ex-remove':
         busy(api('exclusion_remove', { id: $b.data('id') })).then(done).then(function () { loadRules('exclusions'); }, function () {});
