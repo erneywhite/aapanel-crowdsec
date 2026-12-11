@@ -10,6 +10,11 @@
   service  служебные: мониторинг (Uptime Kuma и т. п.), сам сервер, частные сети (Docker),
            адреса из белого списка CrowdSec (свой домашний IP и т. п.)
 Именно служебные запросы делают «тысячи посещений» на пустых сайтах в статистике панели.
+
+После каждого прогона «людей» с подозрительным поведением сборщик переводит в боты задним числом
+(reclassify): за сутки 20+ запросов и 80%+ из них с ошибкой (перебор адресов), или у CrowdSec на этот
+IP есть решение (свой бан или общий блоклист). Для этого почасовые итоги людей хранятся ещё и по IP
+(таблица hh, двое суток), а помеченные адреса (flagged) дальше сразу считаются ботами.
 """
 import ipaddress
 import os
@@ -31,6 +36,11 @@ RETENTION_DAYS = 31
 INITIAL_BYTES = 32 * 1024 * 1024     # первый проход по логу: только хвост
 MAX_BYTES_PER_RUN = 256 * 1024 * 1024  # за один запуск с одного файла, остальное в следующий раз
 TOP_KEEP = 100                       # сколько строк топа хранить за прошедшие дни
+SCAN_MIN_HITS = 20                   # с какого числа запросов за сутки оцениваем долю ошибок
+SCAN_ERROR_SHARE = 0.8               # доля ответов 4xx/5xx, после которой «человек» считается сканером
+FLAG_DAYS = 2                        # сколько суток помеченный адрес сразу считается ботом
+LAPI_URL = 'http://127.0.0.1:8080/v1/decisions?ip=%s'
+
 CLASSES = ('human', 'bot', 'service')
 
 LINE_RE = re.compile(
@@ -111,8 +121,9 @@ class Classifier:
     """own: адреса самого сервера; trusted: белый список CrowdSec (IP и подсети) — свои
     адреса считаем служебными, как в обычной аналитике исключают свой IP."""
 
-    def __init__(self, own=(), trusted=()):
+    def __init__(self, own=(), trusted=(), flagged=()):
         self.own = set(own)
+        self.flagged = set(flagged)
         self.nets = []
         for t in trusted:
             try:
@@ -140,7 +151,7 @@ class Classifier:
     def classify(self, ip, ua):
         if self.ip_is_service(ip) or MONITOR_UA.search(ua):
             return 'service'
-        if BOT_UA.search(ua):
+        if ip in self.flagged or BOT_UA.search(ua):
             return 'bot'
         return 'human'
 
@@ -181,10 +192,13 @@ CREATE TABLE IF NOT EXISTS top (site TEXT, day INTEGER, kind TEXT, key TEXT, hit
     PRIMARY KEY (site, day, kind, key));
 CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, inode INTEGER, offset INTEGER, updated INTEGER);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS hh (site TEXT, hour INTEGER, ip TEXT, requests INTEGER, bytes INTEGER,
+    s2 INTEGER, s3 INTEGER, s4 INTEGER, s5 INTEGER, PRIMARY KEY (site, hour, ip));
+CREATE TABLE IF NOT EXISTS flagged (ip TEXT, day INTEGER, reason TEXT, PRIMARY KEY (ip, day));
 '''
 
 
-SCHEMA_VERSION = '2'
+SCHEMA_VERSION = '3'
 
 
 def connect(path=None):
@@ -213,6 +227,7 @@ class Batch:
         self.hourly = {}
         self.ips = {}
         self.top = {}
+        self.hh = {}
         self.lines = 0
 
     def add(self, r):
@@ -236,6 +251,13 @@ class Batch:
         if r['status'] >= 400:
             ip[1] += 1
         if c == 'human':
+            x = self.hh.get((r['hour'], r['ip']))
+            if x is None:
+                x = self.hh[(r['hour'], r['ip'])] = [0, 0, 0, 0, 0, 0]
+            x[0] += 1
+            x[1] += r['bytes']
+            if 2 <= k <= 5:
+                x[k] += 1
             # в топ страниц только успешные ответы: сканеры с браузерным UA иначе забивают его
             # путями вроде /.env, а промахи и так видны в топе 404
             if r['status'] < 400:
@@ -265,6 +287,11 @@ class Batch:
         db.executemany(
             'INSERT INTO top VALUES (?,?,?,?,?) ON CONFLICT(site, day, kind, key) DO UPDATE SET hits=hits+excluded.hits',
             [(self.site, day, kind, key, n) for (day, kind, key), n in self.top.items()])
+        db.executemany(
+            'INSERT INTO hh VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(site, hour, ip) DO UPDATE SET '
+            'requests=requests+excluded.requests, bytes=bytes+excluded.bytes, s2=s2+excluded.s2, '
+            's3=s3+excluded.s3, s4=s4+excluded.s4, s5=s5+excluded.s5',
+            [(self.site, hour, ip) + tuple(v) for (hour, ip), v in self.hh.items()])
 
 
 def read_lines(path, offset, limit):
@@ -289,7 +316,24 @@ def collect_file(db, path, site, classifier, now=None, domains=()):
     row = db.execute('SELECT inode, offset FROM files WHERE path=?', (path,)).fetchone()
     batch = Batch(site, classifier, min_hour, domains)
     if row is None:
-        # первый раз: только хвост файла, первую (обрезанную) строку пропускаем
+        # первый раз: сначала хвост вчерашнего файла (.1, если ротация уже была: delaycompress
+        # оставляет его несжатым), потом хвост текущего. Первую обрезанную строку пропускаем.
+        old = path + '.1'
+        try:
+            ost = os.stat(old)
+            if ost.st_mtime >= min_hour:
+                o = max(0, ost.st_size - INITIAL_BYTES)
+                if o:
+                    with open(old, 'rb') as f:
+                        f.seek(o)
+                        o += len(f.readline())
+                lines, __ = read_lines(old, o, MAX_BYTES_PER_RUN)
+                for line in lines:
+                    r = parse_line(line)
+                    if r:
+                        batch.add(r)
+        except OSError:
+            pass
         offset = max(0, st.st_size - INITIAL_BYTES)
         if offset:
             with open(path, 'rb') as f:
@@ -330,6 +374,8 @@ def prune(db, now=None):
     db.execute('DELETE FROM hourly WHERE hour < ?', (cutoff,))
     db.execute('DELETE FROM ips WHERE day < ?', (cutoff,))
     db.execute('DELETE FROM top WHERE day < ?', (cutoff,))
+    db.execute('DELETE FROM hh WHERE hour < ?', (today - 86400,))
+    db.execute('DELETE FROM flagged WHERE day < ?', (cutoff,))
     # за прошедшие дни храним только верх топов: длинный хвост из разовых адресов раздувал бы базу
     db.execute('''DELETE FROM top WHERE day < ? AND rowid NOT IN (
         SELECT rowid FROM (SELECT rowid, ROW_NUMBER() OVER (PARTITION BY site, day, kind ORDER BY hits DESC) AS rn
@@ -340,13 +386,83 @@ def prune(db, now=None):
     db.commit()
 
 
+def reclassify(db, ip, day):
+    """Переносит запросы адреса за сутки из людей в боты: почасовые итоги (по таблице hh) и IP."""
+    rows = db.execute('SELECT site, hour, requests, bytes, s2, s3, s4, s5 FROM hh WHERE ip = ? AND hour >= ? AND hour < ?',
+                      (ip, day, day + 86400)).fetchall()
+    for site, hour, req, byt, s2, s3, s4, s5 in rows:
+        db.execute('UPDATE hourly SET requests=requests-?, bytes=bytes-?, s2=s2-?, s3=s3-?, s4=s4-?, s5=s5-? '
+                   'WHERE site=? AND hour=? AND cls=?', (req, byt, s2, s3, s4, s5, site, hour, 'human'))
+        db.execute('INSERT INTO hourly VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(site, hour, cls) DO UPDATE SET '
+                   'requests=requests+excluded.requests, bytes=bytes+excluded.bytes, s2=s2+excluded.s2, '
+                   's3=s3+excluded.s3, s4=s4+excluded.s4, s5=s5+excluded.s5',
+                   (site, hour, 'bot', req, byt, s2, s3, s4, s5))
+    db.execute('DELETE FROM hh WHERE ip = ? AND hour >= ? AND hour < ?', (ip, day, day + 86400))
+    for site, hits, errors in db.execute('SELECT site, hits, errors FROM ips WHERE ip=? AND day=? AND cls=?',
+                                         (ip, day, 'human')).fetchall():
+        db.execute('INSERT INTO ips VALUES (?,?,?,?,?,?) ON CONFLICT(site, day, ip, cls) DO UPDATE SET '
+                   'hits=hits+excluded.hits, errors=errors+excluded.errors', (site, day, ip, 'bot', hits, errors))
+    db.execute('DELETE FROM ips WHERE ip=? AND day=? AND cls=?', (ip, day, 'human'))
+    db.execute('DELETE FROM hourly WHERE requests <= 0')
+
+
+def lapi_key():
+    import cs_nginx
+    return cs_nginx.bouncer_conf().get('API_KEY', '')
+
+
+def crowdsec_knows(ip, key, timeout=2):
+    """Есть ли у CrowdSec решение на этот IP (свой бан, блоклист сообщества). None, если LAPI недоступен."""
+    import json
+    import urllib.request
+    req = urllib.request.Request(LAPI_URL % ip, headers={'X-Api-Key': key, 'User-Agent': 'aapanel-crowdsec-traffic'})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read() or b'null')
+    except Exception:
+        return None
+    return bool(data)
+
+
+def flag_suspicious(db, now=None, key=None, check=None):
+    """Находит «людей», которые ведут себя как боты, переводит их в боты и запоминает."""
+    now = int(now or time.time())
+    today = now - now % 86400
+    since = today - 86400
+    known = {(ip, day) for ip, day in db.execute('SELECT ip, day FROM flagged WHERE day >= ?', (since,))}
+    found = []
+    for ip, day, hits, errors in db.execute(
+            'SELECT ip, day, SUM(hits), SUM(errors) FROM ips WHERE cls = ? AND day >= ? GROUP BY ip, day',
+            ('human', since)).fetchall():
+        if (ip, day) in known:
+            reason = None  # помечен раньше, а новые строки уже шли ботом; остатки переносим ниже
+        elif hits >= SCAN_MIN_HITS and errors >= hits * SCAN_ERROR_SHARE:
+            reason = 'scanner'
+        elif check and check(ip):
+            reason = 'crowdsec'
+        else:
+            continue
+        if reason:
+            db.execute('INSERT OR REPLACE INTO flagged VALUES (?,?,?)', (ip, day, reason))
+            found.append((ip, reason))
+        reclassify(db, ip, day)
+    db.commit()
+    return found
+
+
+def flagged_ips(db, now=None):
+    now = int(now or time.time())
+    since = now - now % 86400 - (FLAG_DAYS - 1) * 86400
+    return {ip for (ip,) in db.execute('SELECT DISTINCT ip FROM flagged WHERE day >= ?', (since,))}
+
+
 def collect(verbose=False):
     own = []
     __, out, __ = core.run(['ip', '-o', 'addr', 'show', 'scope', 'global'], timeout=10)
     own = core.public_addresses(out)
     trusted = [i['value'] for i in (core.allowlist_items() or []) if i.get('value')] if core.installed() else []
-    classifier = Classifier(own, trusted)
     db = connect()
+    classifier = Classifier(own, trusted, flagged_ips(db))
     total = 0
     try:
         for path, (site, domains) in site_logs().items():
@@ -354,6 +470,16 @@ def collect(verbose=False):
             total += n
             if verbose and n:
                 print('%s: %d' % (path, n), flush=True)
+        key = lapi_key() if core.installed() else ''
+        cache = {}
+
+        def check(ip):
+            if ip not in cache:
+                cache[ip] = crowdsec_knows(ip, key) if key else None
+            return cache[ip]
+        for ip, reason in flag_suspicious(db, key=key, check=check if key else None):
+            if verbose:
+                print('-> bot: %s (%s)' % (ip, reason), flush=True)
         prune(db)
         db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', ('collected_at', str(int(time.time()))))
         db.commit()
@@ -428,7 +554,9 @@ def summary(site='', period='24h', db_path=None, now=None):
             top[kind] = [{'key': k, 'hits': n} for k, n in db.execute(
                 'SELECT key, SUM(hits) AS n FROM top WHERE %s AND kind = ? GROUP BY key ORDER BY n DESC LIMIT 20' % iw,
                 iargs + [kind])]
-        top['ips'] = [{'ip': ip, 'cls': cls, 'hits': n, 'errors': e} for ip, cls, n, e in db.execute(
+        reasons = {ip: r for ip, r in db.execute('SELECT ip, reason FROM flagged WHERE day >= ?', (day_start,))}
+        top['ips'] = [{'ip': ip, 'cls': cls, 'hits': n, 'errors': e, 'reason': reasons.get(ip, '')}
+                      for ip, cls, n, e in db.execute(
             'SELECT ip, cls, SUM(hits) AS n, SUM(errors) FROM ips WHERE %s AND cls != ? GROUP BY ip, cls ORDER BY n DESC LIMIT 30' % iw,
             iargs + ['service'])]
         top['service'] = [{'ip': ip, 'hits': n} for ip, n in db.execute(
@@ -449,10 +577,12 @@ def ip_activity(ip, db_path=None):
     try:
         rows = db.execute('SELECT site, cls, SUM(hits), SUM(errors), MIN(day), MAX(day), COUNT(DISTINCT day) '
                           'FROM ips WHERE ip = ? GROUP BY site, cls ORDER BY SUM(hits) DESC', (ip,)).fetchall()
+        flags = db.execute('SELECT day, reason FROM flagged WHERE ip = ? ORDER BY day DESC', (ip,)).fetchall()
     finally:
         db.close()
-    return [{'site': s, 'cls': c, 'hits': h, 'errors': e, 'first': f, 'last': l, 'days': d}
-            for s, c, h, e, f, l, d in rows]
+    return {'sites': [{'site': s, 'cls': c, 'hits': h, 'errors': e, 'first': f, 'last': l, 'days': d}
+                      for s, c, h, e, f, l, d in rows],
+            'flags': [{'day': d, 'reason': r} for d, r in flags]}
 
 
 # ---------------------------------------------------------------- таймер и ротация

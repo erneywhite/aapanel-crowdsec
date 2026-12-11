@@ -693,8 +693,11 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       'These addresses are not counted as visitors: monitoring, this server, internal networks and the allowlist. They are what makes the thousands of visits in the panel statistics.',
     'Пусто': 'Empty',
     'показывать служебные': 'show service',
-    'сканер?': 'scanner?',
-    'Больше 80% запросов этого IP получили ошибку: похоже на перебор адресов': 'Over 80% of this IP\'s requests got an error: looks like path scanning',
+    'сканер': 'scanner',
+    'известен CrowdSec': 'known to CrowdSec',
+    'За сутки больше 20 запросов, и больше 80% из них получили ошибку: перебор адресов': 'Over 20 requests a day and over 80% of them got an error: path scanning',
+    'На этот адрес есть решение CrowdSec: свой бан или общий блоклист сообщества': 'CrowdSec has a decision on this address: a local ban or the community blocklist',
+    'Считается ботом': 'Counted as a bot',
     'человек': 'person',
     'бот': 'bot',
     'служебный': 'service',
@@ -1183,7 +1186,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
         '<span class="k">' + esc(t('IP')) + '</span><span class="csw-mono">' + esc(d.ip) + (d.allowlisted ? ' ' + tag(true, t('в белом списке')) : '') + '</span>' +
         (d.country ? '<span class="k">' + esc(t('Страна')) + '</span><span>' + esc(d.country) + '</span>' : '') +
         (d.as_name ? '<span class="k">' + esc(t('Провайдер')) + '</span><span>' + esc(d.as_name) + (d.as_number ? ' (AS' + esc(d.as_number) + ')' : '') + '</span>' : '') +
-        (d.range ? '<span class="k">' + esc(t('Сеть')) + '</span><span class="csw-mono">' + esc(d.range) + '</span>' : '') + '</div>';
+        (d.range ? '<span class="k">' + esc(t('Сеть')) + '</span><span class="csw-mono">' + esc(d.range) + '</span>' : '') +
+        (d.flags && d.flags.length ? '<span class="k">' + esc(t('Считается ботом')) + '</span><span>' + reasonTag(d.flags[0].reason) + ' <span class="csw-muted">' + esc(tickLabel(d.flags[0].day, 86400)) + '</span></span>' : '') + '</div>';
       // активные решения
       html += '<h4>' + esc(t('Блокировки')) + '</h4>';
       if (!d.decisions.length) html += '<div class="csw-muted">' + esc(t('Сейчас не заблокирован')) + '</div>';
@@ -1413,13 +1417,19 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     return html + '</tbody></table></div>';
   }
 
+  // почему сборщик перевёл адрес из людей в боты
+  function reasonTag(reason) {
+    if (reason === 'scanner') return ' <span class="csw-tag warn" title="' + esc(t('За сутки больше 20 запросов, и больше 80% из них получили ошибку: перебор адресов')) + '">' + esc(t('сканер')) + '</span>';
+    if (reason === 'crowdsec') return ' <span class="csw-tag bad" title="' + esc(t('На этот адрес есть решение CrowdSec: свой бан или общий блоклист сообщества')) + '">' + esc(t('известен CrowdSec')) + '</span>';
+    return '';
+  }
+
   function ipTable(list) {
     if (!list || !list.length) return '<div class="csw-muted">' + esc(t('Пусто')) + '</div>';
     var html = '<div class="csw-scroll"><table class="csw-table"><tbody>';
     list.forEach(function (x) {
-      var scan = x.hits >= 20 && x.errors / x.hits > 0.8;
       html += '<tr><td class="mono">' + key(x.cls) + ' <span class="csw-ipl" data-ip="' + esc(x.ip) + '">' + esc(x.ip) + '</span> <span class="csw-muted">' + esc(t(CLS_SHORT[x.cls] || x.cls)) + '</span>' +
-        (scan ? ' <span class="csw-tag warn" title="' + esc(t('Больше 80% запросов этого IP получили ошибку: похоже на перебор адресов')) + '">' + esc(t('сканер?')) + '</span>' : '') +
+        reasonTag(x.reason) +
         '</td><td class="act">' + fmtNum(x.hits) + (x.errors ? ' <span class="csw-muted">/ ' + fmtNum(x.errors) + ' err</span>' : '') +
         '<button class="csw-btn sm" data-act="alert-ban" data-ip="' + esc(x.ip) + '">' + esc(t('Заблокировать')) + '</button>' +
         '<button class="csw-btn sm" data-act="alert-allow" data-ip="' + esc(x.ip) + '">' + esc(t('В белый список')) + '</button></td></tr>';

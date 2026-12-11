@@ -95,6 +95,12 @@ class Collect(unittest.TestCase):
         e404 = self.db.execute("SELECT key, hits FROM top WHERE kind='e404'").fetchall()
         self.assertEqual(e404, [('/nope', 1)])
 
+    def test_first_run_reads_rotated(self):
+        self.write(self.log + '.1', [line(ip='198.51.100.1'), line(ip='198.51.100.2')], 'w')
+        self.write(self.log, [line(ip='198.51.100.3')], 'w')
+        self.assertEqual(tr.collect_file(self.db, self.log, 's', self.cls, NOW), 3)
+        self.assertEqual(tr.collect_file(self.db, self.log, 's', self.cls, NOW), 0)
+
     def test_old_lines_skipped(self):
         self.write(self.log, [line(when='01/Oct/2026:10:00:00 +0200'), line()])
         self.assertEqual(tr.collect_file(self.db, self.log, 's', self.cls, NOW), 1)
@@ -113,7 +119,7 @@ class Collect(unittest.TestCase):
         self.assertEqual(len(s['series']), 24)
         self.assertEqual(sum(p['human'] for p in s['series']), 3)
         self.assertEqual(s['sites'][0]['site'], 'a.site')
-        self.assertEqual(s['top']['ips'][0], {'ip': '203.0.113.5', 'cls': 'human', 'hits': 2, 'errors': 0})
+        self.assertEqual(s['top']['ips'][0], {'ip': '203.0.113.5', 'cls': 'human', 'hits': 2, 'errors': 0, 'reason': ''})
         self.assertEqual(s['top']['service'], [{'ip': '93.184.216.34', 'hits': 1}])
         self.assertEqual(s['top']['e404'], [{'key': '/wp-login.php', 'hits': 1}])
         week = tr.summary('a.site', '7d', db_path=os.path.join(self.tmp, 't.db'), now=NOW + 60)
@@ -126,6 +132,38 @@ class Collect(unittest.TestCase):
         tr.collect_file(self.db, self.log, 'a.site', self.cls, NOW, domains=['a.site'])
         top = sorted(self.db.execute('SELECT kind, key, hits FROM top WHERE kind IN (?, ?)', ('path', 'ref')).fetchall())
         self.assertEqual(top, [('path', '/ok', 1), ('path', '/page', 2), ('ref', 'www.google.com', 1)])
+
+    def totals(self):
+        return dict(self.db.execute('SELECT cls, SUM(requests) FROM hourly GROUP BY cls').fetchall())
+
+    def test_scanner_becomes_bot(self):
+        lines = [line(ip='198.51.100.50', status=404, req='GET /x%d HTTP/1.1' % i) for i in range(25)]
+        lines += [line(ip='198.51.100.51'), line(ip='198.51.100.52', status=404)]
+        self.write(self.log, lines)
+        tr.collect_file(self.db, self.log, 's', self.cls, NOW)
+        self.assertEqual(self.totals(), {'human': 27})
+        found = tr.flag_suspicious(self.db, NOW)
+        self.assertEqual(found, [('198.51.100.50', 'scanner')])
+        self.assertEqual(self.totals(), {'human': 2, 'bot': 25})
+        self.assertEqual(self.db.execute("SELECT cls, hits FROM ips WHERE ip='198.51.100.50'").fetchall(), [('bot', 25)])
+        # дальше этот адрес сразу считается ботом, а повторная проверка ничего не ломает
+        cls = tr.Classifier(own=['93.184.216.34'], flagged=tr.flagged_ips(self.db, NOW))
+        self.write(self.log, [line(ip='198.51.100.50')])
+        tr.collect_file(self.db, self.log, 's', cls, NOW)
+        self.assertEqual(tr.flag_suspicious(self.db, NOW), [])
+        self.assertEqual(self.totals(), {'human': 2, 'bot': 26})
+
+    def test_crowdsec_known_becomes_bot(self):
+        self.write(self.log, [line(ip='198.51.100.60'), line(ip='198.51.100.61')])
+        tr.collect_file(self.db, self.log, 's', self.cls, NOW)
+        found = tr.flag_suspicious(self.db, NOW, check=lambda ip: ip == '198.51.100.61')
+        self.assertEqual(found, [('198.51.100.61', 'crowdsec')])
+        self.assertEqual(self.totals(), {'human': 1, 'bot': 1})
+        self.db.close()
+        act = tr.ip_activity('198.51.100.61', db_path=os.path.join(self.tmp, 't.db'))
+        self.db = tr.connect(os.path.join(self.tmp, 't.db'))
+        self.assertEqual(act['sites'][0]['cls'], 'bot')
+        self.assertEqual(act['flags'][0]['reason'], 'crowdsec')
 
     def test_ip_classes_separate(self):
         self.write(self.log, [line(ip='198.51.100.7'), line(ip='198.51.100.7', ua='Uptime-Kuma/2'), line(ip='198.51.100.7', ua='-')])

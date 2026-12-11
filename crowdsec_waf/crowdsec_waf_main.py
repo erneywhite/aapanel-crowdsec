@@ -250,7 +250,7 @@ class crowdsec_waf_main:
         decisions = core.flatten_decisions(core.cscli_json(['decisions', 'list', flag, value], 60))
         alerts = core.cscli_json(['alerts', 'list', flag, value, '-l', '50'], 60) or []
         out = {'ip': value, 'decisions': decisions, 'alerts': [core.simplify_alert(a) for a in alerts],
-               'events': [], 'traffic': [], 'allowlisted': False}
+               'events': [], 'traffic': [], 'flags': [], 'allowlisted': False}
         # запросы, которые выдали адрес: подробности пяти последних атак
         logs, __ = rules.site_maps()
         for a in alerts[:5]:
@@ -261,7 +261,8 @@ class crowdsec_waf_main:
                 ev['site'] = ev.get('target_fqdn') or logs.get(path, '')
                 out['events'].append(ev)
         if scope == 'ip':
-            out['traffic'] = traffic.ip_activity(value)
+            act = traffic.ip_activity(value) or {'sites': [], 'flags': []}
+            out['traffic'], out['flags'] = act['sites'], act['flags']
         for i in core.allowlist_items() or []:
             if i.get('value') == value:
                 out['allowlisted'] = True
