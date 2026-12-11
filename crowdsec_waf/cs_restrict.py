@@ -349,6 +349,7 @@ def ensure_unit(enabled):
         core.write_atomic(path, text)
         core.run(['systemctl', 'daemon-reload'], 60)
     core.run(['systemctl', 'enable', UNIT], 30)
+    core.run(['systemctl', 'start', UNIT], 60)  # чтобы служба показывала active, а не inactive до перезагрузки
 
 
 def main(argv):

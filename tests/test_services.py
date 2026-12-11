@@ -132,5 +132,19 @@ class Panel(unittest.TestCase):
         self.assertEqual(sv.ban_scenarios({'panel': rule}), [])
 
 
+class Dedupe(unittest.TestCase):
+
+    def test_duplicates(self):
+        import cs_setup as st
+        t = st.rsyslog_targets(['*.info;mail.none;authpriv.none;cron.none                /var/log/messages',
+                                '#  Default rules\n*.*;auth,authpriv.none\t\t-/var/log/syslog\nmail.*\t\t\t-/var/log/mail.log'])
+        self.assertIn('/var/log/syslog', t)
+        allsrc = {'/var/log/messages', '/var/log/syslog', '/var/log/auth.log', '/var/log/mail.log', '/var/log/kern.log'}
+        self.assertEqual(st.duplicate_sources(allsrc, t), ['/var/log/messages', '/var/log/mail.log'])
+        t2 = st.rsyslog_targets(['*.*;auth,authpriv.none;mail.none -/var/log/syslog'])
+        self.assertEqual(st.duplicate_sources(allsrc, t2), ['/var/log/messages'])
+        self.assertEqual(st.duplicate_sources({'/var/log/messages', '/var/log/syslog'}, t), [])
+
+
 if __name__ == '__main__':
     unittest.main()

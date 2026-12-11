@@ -77,6 +77,63 @@ def setup_services():
     if os.path.isdir('/www/server/data'):
         if ensure_file(MYSQL_ACQUIS, MYSQL_ACQUIS_TEXT):
             say(_('Логи MySQL aaPanel подключены: /www/server/data/*.err'))
+    dedupe_acquisition()
+
+
+ACQUIS_DIR = '/etc/crowdsec/acquis.d'
+RSYSLOG_CONFS = ['/etc/rsyslog.conf'] + sorted(glob.glob('/etc/rsyslog.d/*.conf'))
+
+
+def rsyslog_targets(texts):
+    """{файл лога: селектор rsyslog} из конфигов rsyslog (строки вида «*.*;auth,authpriv.none -/var/log/syslog»)."""
+    out = {}
+    for text in texts:
+        for line in text.splitlines():
+            m = re.match(r'^\s*([^#\s$][^\s]*)\s+-?(/var/log/\S+)\s*$', line)
+            if m:
+                out[m.group(2)] = out.get(m.group(2), '') + ';' + m.group(1)
+    return out
+
+
+def duplicate_sources(sources, targets):
+    """Какие файлы из acquisition повторяют события других: тогда сценарии считают каждый отказ дважды.
+    /var/log/messages: всё уровня info, кроме почты и authpriv, — то же, что syslog плюс auth.log.
+    /var/log/mail.log: почта, которая и так попадает в syslog, если syslog её не исключает."""
+    dup = []
+    sel = targets.get('/var/log/syslog', '')
+    if '/var/log/messages' in sources and '/var/log/syslog' in sources and '/var/log/auth.log' in sources:
+        dup.append('/var/log/messages')
+    if '/var/log/mail.log' in sources and '/var/log/syslog' in sources and sel and '*.*' in sel and 'mail.none' not in sel:
+        dup.append('/var/log/mail.log')
+    return dup
+
+
+def dedupe_acquisition():
+    """Убирает из файлов cscli setup источники, которые дублируют события. Проверка crowdsec -t и откат —
+    через rules.apply; трогаем только списки filenames."""
+    files = {}
+    sources = set()
+    for path in sorted(glob.glob(os.path.join(ACQUIS_DIR, '*.yaml'))) + ['/etc/crowdsec/acquis.yaml']:
+        text = core.read(path)
+        if not text:
+            continue
+        files[path] = text
+        sources.update(re.findall(r'^\s*-\s*(/var/log/\S+)\s*$', text, re.M))
+    dup = duplicate_sources(sources, rsyslog_targets([core.read(p) for p in RSYSLOG_CONFS]))
+    if not dup:
+        return []
+    changes = {}
+    for path, text in files.items():
+        new = text
+        for d in dup:
+            new = re.sub(r'^\s*-\s*' + re.escape(d) + r'\s*\n', '', new, flags=re.M)
+        # файл, где не осталось ни одного файла, CrowdSec не примет: такой удаляем целиком
+        if new != text:
+            changes[path] = None if not re.search(r'^\s*-\s*\S', new.split('filenames:', 1)[-1], re.M) and 'filename:' not in new else new
+    if changes:
+        rules.apply(changes)
+        say(_('CrowdSec больше не читает дубли: %s', ', '.join(dup)))
+    return dup
 
 
 APPSEC_COLLECTIONS = ['crowdsecurity/appsec-virtual-patching', 'crowdsecurity/appsec-generic-rules']

@@ -169,6 +169,7 @@ EN = {
     'Защита FTP: коллекция %s': 'FTP protection: collection %s',
     'Логи MySQL aaPanel подключены: /www/server/data/*.err': 'aaPanel MySQL logs connected: /www/server/data/*.err',
     # cs_services
+    'CrowdSec больше не читает дубли: %s': 'CrowdSec no longer reads duplicate sources: %s',
     'Безопасный вход включён': 'Security entrance is on',
     'Безопасный вход не задан: страница входа открыта всем': 'No security entrance: the login page is open to everyone',
     'Двухфакторная авторизация включена': 'Two-factor authentication is on',

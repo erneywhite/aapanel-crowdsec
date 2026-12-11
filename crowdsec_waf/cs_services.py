@@ -31,7 +31,7 @@ SERVICES = [
     {'id': 'mail', 'title': 'Почта', 'units': ['postfix', 'dovecot'], 'collections': ['crowdsecurity/postfix', 'crowdsecurity/dovecot'],
      'scenarios': ['crowdsecurity/postfix-spam', 'crowdsecurity/postfix-relay-denied', 'crowdsecurity/postfix-helo-rejected',
                    'crowdsecurity/postfix-non-smtp-command', 'crowdsecurity/dovecot-spam'],
-     'logs': ['/var/log/mail.log'], 'ports': [25, 465, 587, 110, 143, 993, 995]},
+     'logs': ['/var/log/mail.log', '/var/log/syslog'], 'ports': [25, 465, 587, 110, 143, 993, 995]},
     {'id': 'mysql', 'title': 'MySQL', 'units': ['mysqld', 'mysql'], 'collections': ['crowdsecurity/mysql'],
      'scenarios': ['crowdsecurity/mysql-bf'], 'logs': ['/www/server/data/*.err'], 'ports': [3306, 33060]},
     {'id': 'pma', 'title': 'phpMyAdmin', 'units': [], 'collections': ['crowdsecurity/nginx'],
