@@ -139,7 +139,9 @@ def check(now=None):
     if core.installed():
         try:
             import cs_services
-            cs_services.enforce_panel_rule(now)
+            banned = cs_services.enforce_panel_rule(now)
+            if banned:
+                msgs.append(_('Перебор входа в панель: забанены %s', ', '.join(banned)))
         except Exception:
             pass
 

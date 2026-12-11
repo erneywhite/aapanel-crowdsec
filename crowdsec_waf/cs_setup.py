@@ -78,6 +78,39 @@ def setup_services():
         if ensure_file(MYSQL_ACQUIS, MYSQL_ACQUIS_TEXT):
             say(_('Логи MySQL aaPanel подключены: /www/server/data/*.err'))
     dedupe_acquisition()
+    ensure_messages_rotation()
+
+
+MESSAGES_ROTATE = '/etc/logrotate.d/aapanel-messages'
+MESSAGES_ROTATE_TEXT = '''# aaPanel CrowdSec WAF: rsyslog writes /var/log/messages, but no logrotate rule rotated it
+/var/log/messages
+{
+\tsu root syslog
+\trotate 4
+\tweekly
+\tmissingok
+\tnotifempty
+\tcompress
+\tdelaycompress
+\tsharedscripts
+\tpostrotate
+\t\t/usr/lib/rsyslog/rsyslog-rotate
+\tendscript
+}
+'''
+
+
+def ensure_messages_rotation():
+    """Если rsyslog пишет /var/log/messages, а ни одно правило logrotate его не ротирует, добавляем своё."""
+    if '/var/log/messages' not in rsyslog_targets([core.read(p) for p in RSYSLOG_CONFS]):
+        return False
+    for path in glob.glob('/etc/logrotate.d/*'):
+        if path != MESSAGES_ROTATE and re.search(r'^\s*/var/log/messages\b', core.read(path), re.M):
+            return False
+    if ensure_file(MESSAGES_ROTATE, MESSAGES_ROTATE_TEXT):
+        say(_('Добавлена ротация /var/log/messages: раз в неделю, 4 сжатых копии'))
+        return True
+    return False
 
 
 ACQUIS_DIR = '/etc/crowdsec/acquis.d'

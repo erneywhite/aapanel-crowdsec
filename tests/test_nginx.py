@@ -175,6 +175,8 @@ class Restrict(unittest.TestCase):
         self.assertIn('set closed { type inet_service; flags interval; auto-merge; elements = { 21 } }', text)
         self.assertIn('tcp dport @ports ip saddr != @allow4 counter drop', text)
         self.assertIn('udp dport @closed ip6 saddr != @int6 counter drop', text)
+        self.assertIn('type filter hook forward priority -5; policy accept;', text)
+        self.assertIn('ct status dnat ct original proto-dst @ports ip saddr != @allow4 counter drop', text)
         self.assertEqual(text.count('{'), text.count('}'))
         empty = r.render([887], v4, v6)
         self.assertIn('set closed { type inet_service; flags interval; auto-merge; }', empty)

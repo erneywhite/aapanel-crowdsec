@@ -419,7 +419,19 @@ class crowdsec_waf_main:
 
     @guarded
     def notify_test(self, get):
-        okay, error = watch.send(_('Проверка связи: уведомления CrowdSec WAF работают.'))
+        # тест берёт то, что сейчас в полях формы: сохранять перед проверкой не обязательно
+        s = dict(watch.settings())
+        token = (arg(get, 'tg_token', '') or '').strip()
+        chat = (arg(get, 'tg_chat', '') or '').strip()
+        if token:
+            if not watch.check_token(token):
+                return err(_('Неверный токен бота: он выглядит как 123456789:AA…'))
+            s['tg_token'] = token
+        if chat:
+            if not watch.check_chat(chat):
+                return err(_('Неверный chat id: число (у групп с минусом) или @имя канала'))
+            s['tg_chat'] = chat
+        okay, error = watch.send(_('Проверка связи: уведомления CrowdSec WAF работают.'), s)
         return ok(msg=_('Сообщение отправлено')) if okay else err(_('Telegram не принял сообщение: %s', error))
 
     # ------------------------------------------------------------ сводка и опрос

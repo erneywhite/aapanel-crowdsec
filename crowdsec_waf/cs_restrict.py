@@ -157,6 +157,14 @@ def render(ports, v4, v6, closed=(), int4=None, int6=None):
         for proto in ('tcp', 'udp'):
             lines.append('        %s dport @%s ip saddr != @%s counter drop' % (proto, setname, a4))
             lines.append('        %s dport @%s ip6 saddr != @%s counter drop' % (proto, setname, a6))
+    lines.append('    }')
+    # Порты Docker идут мимо input: Docker делает DNAT в адрес контейнера, и пакет проходит через forward.
+    # Исходный порт остаётся в conntrack (ct original proto-dst). Ответы контейнера приходят с его
+    # внутреннего адреса, который в наборах разрешённых, поэтому режутся только чужие входящие.
+    lines += ['    chain forward {', '        type filter hook forward priority -5; policy accept;']
+    for setname, a4, a6 in (('closed', 'int4', 'int6'), ('ports', 'allow4', 'allow6')):
+        lines.append('        meta l4proto { tcp, udp } ct status dnat ct original proto-dst @%s ip saddr != @%s counter drop' % (setname, a4))
+        lines.append('        meta l4proto { tcp, udp } ct status dnat ct original proto-dst @%s ip6 saddr != @%s counter drop' % (setname, a6))
     lines += ['    }', '}', '']
     return '\n'.join(lines)
 

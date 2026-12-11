@@ -885,7 +885,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Порт': 'Port',
     'Служба': 'Service',
     'порт сайтов: закрывается защитой сайтов': 'site port: use site protection',
-    'порт Docker: идёт мимо input, так не закрыть. Опубликуйте контейнер на 127.0.0.1.': 'Docker port: bypasses input and cannot be closed here. Publish the container on 127.0.0.1.',
+    'Docker пускает их в обход ufw; плагин закрывает их на хуке forward, ответы контейнеров это не задевает': 'Docker lets them bypass ufw; the plugin closes them on the forward hook, container replies are not affected',
     'закрыв его не с того адреса, можно потерять доступ': 'closing it from the wrong address can lock you out',
     'критичный': 'critical',
     'Закрыть порт {p} для всех, кроме белого списка? Если ваш адрес сменится (динамический IP, мобильная сеть), доступ по этому порту пропадёт, пока вы не добавите новый адрес через другой путь.':
@@ -1689,7 +1689,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       var rows = d.rows.filter(function (x) { return groupOf(x) === g[0]; });
       if (!rows.length) return;
       // одна подсказка на всю группу Docker вместо повтора в каждой строке
-      var gnote = g[0] === 'docker' ? t('порт Docker: идёт мимо input, так не закрыть. Опубликуйте контейнер на 127.0.0.1.') :
+      var gnote = g[0] === 'docker' ? t('Docker пускает их в обход ufw; плагин закрывает их на хуке forward, ответы контейнеров это не задевает') :
         g[0] === 'idle' ? t('правило ufw можно убрать в «Безопасности» панели') : '';
       html += '<tr class="csw-group"><td colspan="6">' + esc(g[1]) + ' <span class="csw-muted">' + rows.length + '</span>' +
         (gnote ? '<span class="csw-muted sm" style="font-weight:400;margin-left:12px">' + esc(gnote) + '</span>' : '') + '</td></tr>';
@@ -1708,7 +1708,6 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
           return esc(u.action === 'ALLOW' && /^Anywhere/.test(u.from) ? t('всем') : (u.action === 'ALLOW' ? '' : u.action + ' ') + u.from);
         }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(', ') : '<span class="csw-muted">' + esc(t('не пускает')) + '</span>';
         if (x.forbidden) { note = t('порт сайтов: закрывается защитой сайтов'); lock = true; }
-        else if (x.docker && !x.local_only) lock = true;
         else if (x.local_only) { note = t('слушает только 127.0.0.1, снаружи не виден'); lock = true; }
         else if (x.critical) note = t('закрыв его не с того адреса, можно потерять доступ');
         var opts = [['open', t('всем')], ['allow', t('белый список')], ['closed', t('закрыт')]];
@@ -2897,7 +2896,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
                    daily: $('#csw-nt-daily').prop('checked'), daily_hour: $('#csw-nt-hour').val() };
         busy(api('notify_set', { notify: JSON.stringify(nt) })).then(done).then(loadNotify, function () {});
         break;
-      case 'nt-test': busy(api('notify_test')).then(done).then(loadNotify, function () {}); break;
+      case 'nt-test': busy(api('notify_test', { tg_token: $('#csw-nt-token').val().trim(), tg_chat: $('#csw-nt-chat').val().trim() })).then(done, function () {}); break;
       case 'fw-install':
         var fwFwd = $('#csw-fw-forward').prop('checked');
         layer.confirm(t('Поставить firewall-баунсер? Баны CrowdSec начнут действовать на весь сервер. Ваш текущий IP ({ip}) будет добавлен в белый список, чтобы вас не закрыло.', { ip: esc((state.fw && state.fw.my_ip) || '?') }),
