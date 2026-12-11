@@ -135,6 +135,19 @@ def check(now=None):
                    _('Баунсер в nginx не запустился: %s', (init or {}).get('text', '')[:200]),
                    _('Баунсер в nginx снова работает'))
 
+    import cs_restrict
+    rports = cs_restrict.settings()['ports']
+    if rports:
+        missing = not cs_restrict.table_exists()
+        if missing:
+            try:
+                cs_restrict.apply(rports)
+                missing = not cs_restrict.table_exists()
+            except core.CsError:
+                pass
+        transition('restrict', missing, _('Правила служебных портов пропали из nftables, восстановить не удалось'),
+                   _('Правила служебных портов снова на месте'))
+
     if s['on_surge'] and core.installed():
         try:
             alerts = core.cscli_json(['alerts', 'list', '--since', '1h', '-l', '0'], 60) or []

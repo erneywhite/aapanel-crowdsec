@@ -20,6 +20,7 @@ import cs_rules as rules  # noqa: E402
 import cs_dash as dash  # noqa: E402
 import cs_firewall as firewall  # noqa: E402
 import cs_watch as watch  # noqa: E402
+import cs_restrict as restrict  # noqa: E402
 from cs_i18n import _  # noqa: E402
 
 # Процесс панели живёт долго и держит модули в памяти: без reload новая версия плагина
@@ -32,6 +33,7 @@ rules = importlib.reload(rules)
 dash = importlib.reload(dash)
 firewall = importlib.reload(firewall)
 watch = importlib.reload(watch)
+restrict = importlib.reload(restrict)
 
 
 def ok(data=None, msg=''):
@@ -245,6 +247,55 @@ class crowdsec_waf_main:
             firewall.enable(False)
         return ok(msg=(_('Firewall-баунсер работает') if on else _('Firewall-баунсер остановлен')) +
                   ('' if not changed else ' · ' + (_('хуки: input, forward') if fw['forward'] else _('хуки: input'))))
+
+    # ------------------------------------------------------------ служебные порты
+
+    def _allow_values(self):
+        return [i['value'] for i in core.allowlist_items() or []]
+
+    def _guard_critical(self, ports, allow):
+        """SSH и порт панели закрываем, только если текущий адрес администратора в белом списке."""
+        crit = sorted(set(ports) & restrict.critical_ports())
+        if not crit:
+            return None
+        mine = client_ip()
+        if not mine or not restrict.covered(mine, allow):
+            return err(_('Порты %s нельзя закрыть: ваш текущий адрес %s не в белом списке, вы потеряете доступ. Сначала добавьте его в белый список.',
+                         ', '.join(map(str, crit)), mine or '?'))
+        return None
+
+    @guarded
+    def restrict_get(self, get):
+        s = restrict.settings()
+        mine = client_ip()
+        return ok({'ports': s['ports'], 'listening': restrict.listening(), 'active': restrict.table_exists(), 'dropped': restrict.dropped(),
+                   'my_ip': mine, 'my_ip_allowed': bool(mine) and restrict.covered(mine, self._allow_values()),
+                   'critical': sorted(restrict.critical_ports())})
+
+    @guarded
+    def restrict_set(self, get):
+        import json
+        try:
+            ports = json.loads(arg(get, 'ports', '[]'))
+        except ValueError:
+            return err(_('Неверные данные'))
+        if not isinstance(ports, list):
+            return err(_('Неверные данные'))
+        ports = restrict.check_ports(ports)
+        bad = self._guard_critical(ports, self._allow_values())
+        if bad:
+            return bad
+        restrict.apply(ports)
+        settings = core.load_settings()
+        settings['restrict'] = {'ports': ports}
+        core.save_settings(settings)
+        restrict.ensure_unit(bool(ports))
+        return ok(msg=_('Только для белого списка: %s', ', '.join(map(str, ports))) if ports else _('Служебные порты открыты для всех'))
+
+    def _restrict_refresh(self):
+        """Белый список изменился: пересобираем правила служебных портов, если они есть."""
+        if restrict.settings()['ports']:
+            restrict.apply()
 
     # ------------------------------------------------------------ уведомления
 
@@ -594,6 +645,8 @@ class crowdsec_waf_main:
                 conf.get('API_KEY', ''), appsec_url, rules.captcha_settings(new)), 0o600)
             nginx.deploy_lua(core.PLUGIN_DIR)
             nginx.apply({nginx.HTTP_CONF: nginx.render_http_conf(rules.captcha_settings(new)['enabled'])})
+        if added:
+            self._restrict_refresh()
         return ok(msg=_('Правила импортированы, в белый список добавлено адресов: %d', added))
 
     @guarded
@@ -676,12 +729,20 @@ class crowdsec_waf_main:
         if comment:
             cmd += ['-d', comment]
         core.cscli(cmd)
+        self._restrict_refresh()
         return ok(msg=_('%s в белом списке', value))
 
     @guarded
     def allow_remove(self, get):
         scope, value = core.check_target(arg(get, 'ip', ''))
+        ports = restrict.settings()['ports']
+        if set(ports) & restrict.critical_ports():
+            rest = [v for v in self._allow_values() if v != value]
+            mine = client_ip()
+            if mine and restrict.covered(mine, self._allow_values()) and not restrict.covered(mine, rest):
+                return err(_('Нельзя убрать %s: это ваш текущий адрес, а SSH или панель открыты только для белого списка', value))
         core.cscli(['allowlists', 'remove', core.ALLOWLIST, value])
+        self._restrict_refresh()
         return ok(msg=_('%s убран из белого списка', value))
 
     # ------------------------------------------------------------ трафик и логи
@@ -694,7 +755,14 @@ class crowdsec_waf_main:
         period = arg(get, 'period', '24h')
         if period not in traffic.PERIODS:
             return err(_('Неизвестный период'))
+        if period == '24h' and arg_bool(get, 'live'):
+            # окно открыто на «24 часа»: перед ответом дочитываем логи, данные идут вживую
+            try:
+                traffic.collect_if_stale(5)
+            except Exception:
+                pass
         data = traffic.summary(site, period)
+        data['live'] = period == '24h'
         data['site'] = site
         data['period'] = period
         return ok(data)

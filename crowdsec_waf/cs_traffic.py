@@ -457,7 +457,43 @@ def flagged_ips(db, now=None):
     return {ip for (ip,) in db.execute('SELECT DISTINCT ip FROM flagged WHERE day >= ?', (since,))}
 
 
-def collect(verbose=False):
+LOCK_FILE = os.path.join(core.DATA_DIR, 'traffic.lock')
+
+
+def collect_locked(verbose=False, live=False, wait=True):
+    """collect() под блокировкой: таймер и окно не должны читать логи одновременно.
+    wait=False: если сборщик уже работает, ничего не делаем и возвращаем None."""
+    import fcntl
+    os.makedirs(core.DATA_DIR, mode=0o700, exist_ok=True)
+    with open(LOCK_FILE, 'w') as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            return None
+        return collect(verbose, live=live)
+
+
+def collected_at(db_path=None):
+    if not os.path.exists(db_path or DB_PATH):
+        return 0
+    db = connect(db_path)
+    try:
+        row = db.execute("SELECT v FROM meta WHERE k='collected_at'").fetchone()
+    finally:
+        db.close()
+    return int(row[0]) if row else 0
+
+
+def collect_if_stale(age=5):
+    """Быстрый дочит логов для окна, если данные старше age секунд."""
+    if time.time() - collected_at() >= age:
+        return collect_locked(live=True, wait=False)
+    return 0
+
+
+def collect(verbose=False, live=False):
+    """live=True: быстрый прогон из окна (раз в несколько секунд), без проверки каждого адреса
+    через LAPI: она занимает секунды, её делает таймер раз в 10 минут."""
     own = []
     __, out, __ = core.run(['ip', '-o', 'addr', 'show', 'scope', 'global'], timeout=10)
     own = core.public_addresses(out)
@@ -471,7 +507,7 @@ def collect(verbose=False):
             total += n
             if verbose and n:
                 print('%s: %d' % (path, n), flush=True)
-        key = lapi_key() if core.installed() else ''
+        key = lapi_key() if core.installed() and not live else ''
         cache = {}
 
         def check(ip):
@@ -723,7 +759,7 @@ def logs_overview(limit=12):
 def main(argv):
     if len(argv) > 1 and argv[1] == 'collect':
         t = time.time()
-        n = collect(verbose='-v' in argv)
+        n = collect_locked(verbose='-v' in argv)
         print('collected %d lines in %.1f s' % (n, time.time() - t))
         return 0
     print('usage: cs_traffic.py collect [-v]')

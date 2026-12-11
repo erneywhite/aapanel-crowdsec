@@ -152,6 +152,18 @@ EN = {
     'Баунсер в nginx снова работает': 'The nginx bouncer is running again',
     'Всплеск атак: %d за последний час. Чаще всего: %s': 'Attack surge: %d in the last hour. Most frequent: %s',
     'Сводка за сутки: атак %d с %d адресов, AppSec заблокировал %d, банов выдано %d. Чаще всего: %s': 'Last 24 h: %d attacks from %d addresses, AppSec blocked %d, bans issued %d. Most frequent: %s',
+    'Порты %s нельзя закрыть: ваш текущий адрес %s не в белом списке, вы потеряете доступ. Сначала добавьте его в белый список.':
+        'Ports %s cannot be closed: your current address %s is not in the allowlist, you would lose access. Add it to the allowlist first.',
+    'Только для белого списка: %s': 'Allowlist only: %s',
+    'Служебные порты открыты для всех': 'Service ports are open to everyone',
+    'Нельзя убрать %s: это ваш текущий адрес, а SSH или панель открыты только для белого списка': 'Cannot remove %s: it is your current address, and SSH or the panel are open to the allowlist only',
+    # cs_restrict
+    'Неверный порт: %s': 'Invalid port: %s',
+    'Порт %d обслуживает сайты, его здесь не закрыть: включайте защиту сайтов': 'Port %d serves the sites and cannot be closed here: turn on site protection instead',
+    'nftables не принял правила: %s': 'nftables rejected the rules: %s',
+    'nftables не применил правила: %s': 'nftables did not apply the rules: %s',
+    'Правила служебных портов пропали из nftables, восстановить не удалось': 'The service port rules disappeared from nftables and could not be restored',
+    'Правила служебных портов снова на месте': 'The service port rules are back',
     # cs_dash
     'Нельзя удалить: %s': 'Cannot remove: %s',
     'Блокировка не найдена, возможно, уже истекла': 'Ban not found, it may have expired',

@@ -28,6 +28,7 @@ import cs_traffic as traffic  # noqa: E402
 import cs_rules as rules  # noqa: E402
 import cs_firewall as firewall  # noqa: E402
 import cs_watch as watch  # noqa: E402
+import cs_restrict as restrict  # noqa: E402
 from cs_i18n import _  # noqa: E402
 
 KEY_URL = 'https://packagecloud.io/crowdsec/crowdsec/gpgkey'
@@ -278,7 +279,7 @@ def setup_traffic(settings):
 
 def collect_traffic():
     say(_('Собираю статистику из логов сайтов'))
-    n = traffic.collect(verbose=True)
+    n = traffic.collect_locked(verbose=True)
     say(_('Обработано строк: %d', n))
 
 
@@ -335,6 +336,8 @@ def uninstall():
     traffic.remove_timer()
     traffic.set_rotation(False)
     watch.remove_timer()
+    restrict.remove()
+    restrict.ensure_unit(False)
     say(_('Плагин отключён от nginx. CrowdSec остался установлен.'))
 
 

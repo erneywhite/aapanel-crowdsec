@@ -259,6 +259,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       <button data-sub="allow">Белый список</button>
       <button data-sub="exclusions">Исключения</button>
       <button data-sub="policy">Сроки и капча</button>
+      <button data-sub="ports">Служебные порты</button>
     </div>
     <div class="csw-panes">
       <div class="csw-sub on" data-sub="sites">
@@ -315,6 +316,10 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
           <button class="csw-btn main" data-act="ex-new">Добавить исключение</button>
         </div>
         <div id="csw-excl"><div class="csw-empty">Загрузка…</div></div>
+      </div>
+      <div class="csw-sub" data-sub="ports">
+        <div class="csw-note">Закрытый порт пропускает только адреса из белого списка, внутренние сети и сам сервер. Остальные получают DROP ещё до ufw, сканер не узнает, что на порту что-то есть. Так стоит закрыть phpMyAdmin, FTP и другие служебные порты.</div>
+        <div id="csw-ports"><div class="csw-empty">Загрузка…</div></div>
       </div>
       <div class="csw-sub" data-sub="policy">
         <div id="csw-policy"><div class="csw-empty">Загрузка…</div></div>
@@ -518,6 +523,12 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     return isNaN(ms) ? 0 : Math.floor(ms / 1000);
   }
 
+  function fmtClock(ts) {
+    var d = new Date(ts * 1000);
+    function p(n) { return n < 10 ? '0' + n : n; }
+    return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+
   function fmtTime(ts) {
     if (!ts) return '';
     var d = new Date(ts * 1000);
@@ -711,6 +722,27 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Перезапуск CrowdSec займёт несколько секунд. Продолжить?': 'Restarting CrowdSec takes a few seconds. Continue?',
     'Продолжить': 'Continue',
     'Трафик': 'Traffic',
+    'Служебные порты': 'Service ports',
+    'Закрытый порт пропускает только адреса из белого списка, внутренние сети и сам сервер. Остальные получают DROP ещё до ufw, сканер не узнает, что на порту что-то есть. Так стоит закрыть phpMyAdmin, FTP и другие служебные порты.':
+      'A closed port lets in only allowlisted addresses, internal networks and the server itself. Everyone else gets a DROP before ufw, so a scanner never learns there is anything on the port. Close phpMyAdmin, FTP and other service ports this way.',
+    'правила действуют': 'rules active',
+    'правил нет в nftables': 'rules missing from nftables',
+    'все порты открыты': 'all ports open',
+    'отброшено пакетов: {n}': 'packets dropped: {n}',
+    'Ваш адрес {ip}': 'Your address {ip}',
+    'не в белом списке': 'not in the allowlist',
+    'Порт': 'Port',
+    'Служба': 'Service',
+    'Процесс': 'Process',
+    'Только белый список': 'Allowlist only',
+    'порт сайтов: закрывается защитой сайтов': 'site port: use site protection',
+    'порт Docker: идёт мимо input, так не закрыть. Опубликуйте контейнер на 127.0.0.1.': 'Docker port: bypasses input and cannot be closed here. Publish the container on 127.0.0.1.',
+    'закрыв его не с того адреса, можно потерять доступ': 'closing it from the wrong address can lock you out',
+    'критичный': 'critical',
+    'Закрыть порт {p} для всех, кроме белого списка? Если ваш адрес сменится (динамический IP, мобильная сеть), доступ по этому порту пропадёт, пока вы не добавите новый адрес через другой путь.':
+      'Close port {p} to everyone except the allowlist? If your address changes (dynamic IP, mobile network), access through this port is lost until you add the new address another way.',
+    'Критичный порт': 'Critical port',
+    'Закрыть': 'Close',
     'Сторож и уведомления': 'Watchdog and notifications',
     'Раз в 5 минут сторож проверяет CrowdSec, firewall-баунсер и баунсер в nginx. Упавшую службу он перезапускает и пишет в Telegram. О том же состоянии повторно не пишет.':
       'Every 5 minutes the watchdog checks CrowdSec, the firewall bouncer and the nginx bouncer. It restarts a service that went down and writes to Telegram. It does not repeat itself about the same state.',
@@ -946,6 +978,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     '4xx: {a} · 5xx: {b}': '4xx: {a} · 5xx: {b}',
     'людям и ботам': 'to people and bots',
     'данные на {t}': 'data as of {t}',
+    'вживую, данные на {t}': 'live, data as of {t}',
     'Статистики пока нет: сборщик запускается раз в 10 минут. Нажмите «Собрать сейчас», чтобы не ждать.':
       'No statistics yet: the collector runs every 10 minutes. Click Collect now to skip the wait.',
     'IP людей': 'People IPs',
@@ -1043,6 +1076,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
         if (sub === 'bans') loadDecisions();
         if (sub === 'allow') loadAllow();
         if (sub === 'exclusions' || sub === 'policy') loadRules(sub);
+        if (sub === 'ports') loadPorts();
         break;
       case 'attacks': state.alertKind = sub; if (state.alerts) renderAlerts(); else loadAlerts(); break;
       case 'traffic': state.trSub = sub; if (state.traffic) renderTraffic(); else loadTraffic(); break;
@@ -1271,6 +1305,43 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
         (ls ? '<span class="csw-muted">' + esc(t('последнее сообщение: {t}', { t: ago(ls.at) })) + ' ' + (ls.ok ? tag(true, t('доставлено')) : tag(false, ls.error || t('ошибка'))) + '</span>' : '') +
       '</span></div>';
     $('#csw-notify').html(html);
+  }
+
+  // ---------------------------------------------------------------- служебные порты
+
+  function loadPorts() {
+    return api('restrict_get').then(function (res) { state.ports = res.data; renderPorts(); }, function () {});
+  }
+
+  function renderPorts() {
+    var d = state.ports, closed = {};
+    d.ports.forEach(function (p) { closed[p] = 1; });
+    var html = '<div class="csw-bar">' + (d.ports.length ? tag(d.active, d.active ? t('правила действуют') : t('правил нет в nftables')) : tag(null, t('все порты открыты'))) +
+      (d.dropped != null && d.ports.length ? '<span class="csw-muted">' + esc(t('отброшено пакетов: {n}', { n: fmtNum(d.dropped) })) + '</span>' : '') +
+      '<span class="grow"></span><span class="csw-muted">' + esc(t('Ваш адрес {ip}', { ip: d.my_ip || '?' })) + '</span>' +
+      (d.my_ip_allowed ? tag(true, t('в белом списке')) : tag(false, t('не в белом списке'))) + '</div>';
+    html += '<div class="csw-scroll"><table class="csw-table"><thead><tr><th class="num">' + esc(t('Порт')) + '</th><th>' + esc(t('Служба')) + '</th><th>' + esc(t('Процесс')) +
+      '</th><th>' + esc(t('Только белый список')) + '</th></tr></thead><tbody>';
+    var seen = {};
+    d.listening.forEach(function (x) { seen[x.port] = 1; });
+    // закрытые порты, которые сейчас никто не слушает, тоже показываем: их можно открыть
+    var rows = d.listening.concat(d.ports.filter(function (p) { return !seen[p]; }).map(function (p) { return { port: p, proto: [], procs: [], name: '', docker: false, forbidden: false, critical: d.critical.indexOf(p) !== -1 }; }));
+    rows.sort(function (a, b) { return a.port - b.port; });
+    rows.forEach(function (x) {
+      var note = '', dis = '';
+      if (x.forbidden) { note = t('порт сайтов: закрывается защитой сайтов'); dis = ' disabled'; }
+      else if (x.docker) { note = t('порт Docker: идёт мимо input, так не закрыть. Опубликуйте контейнер на 127.0.0.1.'); dis = ' disabled'; }
+      else if (x.critical) note = t('закрыв его не с того адреса, можно потерять доступ');
+      html += '<tr class="csw-site' + (closed[x.port] ? ' is-prot' : '') + '"><td class="num"><b>' + x.port + '</b> <span class="csw-muted">' + esc((x.proto || []).join('/')) + '</span></td><td>' +
+        esc(x.name || '—') + (x.critical ? ' ' + chip(t('критичный'), 'warn') : '') + (x.docker ? ' ' + chip('Docker') : '') + '</td><td class="csw-muted">' + esc((x.procs || []).join(', ')) +
+        '</td><td>' + sw('', !!closed[x.port], 'data-port="' + x.port + '"' + (x.critical ? ' data-critical="1"' : '') + dis) +
+        (note ? ' <span class="csw-muted" style="font-size:12px">' + esc(note) + '</span>' : '') + '</td></tr>';
+    });
+    $('#csw-ports').html(html + '</tbody></table></div>');
+  }
+
+  function savePorts(ports) {
+    return busy(api('restrict_set', { ports: JSON.stringify(ports) })).then(done).then(loadPorts, loadPorts);
   }
 
   // ---------------------------------------------------------------- сайты
@@ -1869,8 +1940,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 
   function key(cls) { return '<span class="csw-key" style="background:var(--c-' + cls + ')"></span>'; }
 
-  function loadTraffic() {
-    return api('traffic_summary', { site: state.trSite, period: state.trPeriod }).then(function (res) {
+  function loadTraffic(quiet) {
+    return api('traffic_summary', { site: state.trSite, period: state.trPeriod, live: state.trPeriod === '24h' ? 1 : 0 }, quiet).then(function (res) {
       state.traffic = res.data;
       renderTraffic();
     }, function () {});
@@ -1878,7 +1949,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 
   function renderTraffic() {
     var d = state.traffic;
-    $('#csw-tr-at').text(d.collected_at ? t('данные на {t}', { t: fmtTime(d.collected_at) }) : '');
+    $('#csw-tr-at').html(d.collected_at ? (d.live ? '<span class="csw-dot"></span>' + esc(t('вживую, данные на {t}', { t: fmtClock(d.collected_at) }))
+      : esc(t('данные на {t}', { t: fmtTime(d.collected_at) }))) : '');
     // список сайтов в селекте копим из ответа «все сайты», чтобы не терять выбор
     if (!state.trSite && d.sites) {
       var $sel = $('#csw-tr-site'), cur = $sel.val();
@@ -2166,6 +2238,12 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       if ((newAlert || newBans) && visibleSub('status', 'overview')) loadDash();
       if (newAlert && visibleSub('attacks')) api('alerts_list', { limit: 300 }, true).then(function (r) { state.alerts = r.data || []; renderAlerts(); }, function () {});
       if (newBans && visibleSub('protect', 'bans')) api('decisions_list', {}, true).then(function (r) { state.decisions = r.data || []; renderDecisions(); }, function () {});
+      // трафик за 24 часа идёт вживую: раз в два тика (6 с) сервер дочитывает логи
+      state.liveTick = (state.liveTick || 0) + 1;
+      if (state.liveTick % 2 === 0 && state.trPeriod === '24h' && visibleSub('traffic') && !state.trBusy) {
+        state.trBusy = true;
+        loadTraffic(true).then(function () { state.trBusy = false; });
+      }
       if (Date.now() - state.lastFull > FULL_MS) {
         state.lastFull = Date.now();
         if (visibleSub('status', 'overview')) { loadStatus(); loadDash(); }
@@ -2259,6 +2337,16 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     busy(api('appsec_rule_mode', { item: name, mode: $(this).val() })).then(done).then(function () { return loadRules(null); }).then(renderHub, renderHub);
   });
 
+  $root.on('change', '[data-port]', function () {
+    var port = +$(this).attr('data-port'), on = this.checked, cur = (state.ports.ports || []).slice();
+    var next = on ? cur.concat([port]) : cur.filter(function (p) { return p !== port; });
+    if (on && $(this).attr('data-critical')) {
+      layer.confirm(t('Закрыть порт {p} для всех, кроме белого списка? Если ваш адрес сменится (динамический IP, мобильная сеть), доступ по этому порту пропадёт, пока вы не добавите новый адрес через другой путь.', { p: port }),
+        { title: t('Критичный порт'), btn: [t('Закрыть'), t('Отмена')], closeBtn: 2 }, function (idx) { layer.close(idx); savePorts(next); }, function () { renderPorts(); });
+      return;
+    }
+    savePorts(next);
+  });
   $root.on('change', '[data-site-protect]', function () {
     var site = $(this).attr('data-site-protect');
     setSite(site, this.checked, true);

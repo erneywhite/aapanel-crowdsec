@@ -154,3 +154,32 @@ pf:
         self.assertEqual(fw.read_hooks(fw.set_hooks(only, ['input', 'forward'])), ['input', 'forward'])
         self.assertEqual(fw.read_hooks('mode: nftables\n'), ['input'])
         self.assertEqual(fw.read_hooks(fw.set_hooks('mode: nftables\n', ['input'])), ['input'])
+
+
+class Restrict(unittest.TestCase):
+
+    def test_render(self):
+        import cs_restrict as r
+        v4, v6 = r.allow_entries(['198.51.100.7', '203.0.113.0/24', '2001:db8::1', 'junk'], ['93.184.216.34'])
+        self.assertIn('198.51.100.7/32', v4)
+        self.assertIn('203.0.113.0/24', v4)
+        self.assertIn('93.184.216.34/32', v4)
+        self.assertIn('2001:db8::1/128', v6)
+        self.assertIn('127.0.0.0/8', v4)
+        text = r.render([887, 888], v4, v6)
+        self.assertTrue(text.startswith('add table inet csw_restrict\nflush table inet csw_restrict\n'))
+        self.assertIn('set ports { type inet_service; elements = { 887, 888 } }', text)
+        self.assertIn('tcp dport @ports ip saddr != @allow4 counter drop', text)
+        self.assertIn('udp dport @ports ip6 saddr != @allow6 counter drop', text)
+        self.assertEqual(text.count('{'), text.count('}'))
+
+    def test_checks(self):
+        import cs_restrict as r
+        self.assertEqual(r.check_ports(['888', 887, 887]), [887, 888])
+        for bad in ([80], [443], [0], [70000], ['x']):
+            with self.assertRaises(core.CsError, msg=bad):
+                r.check_ports(bad)
+        self.assertTrue(r.covered('198.51.100.7', ['198.51.100.0/24']))
+        self.assertTrue(r.covered('198.51.100.7', ['198.51.100.7']))
+        self.assertFalse(r.covered('198.51.100.7', ['203.0.113.0/24', 'junk']))
+        self.assertFalse(r.covered('', ['0.0.0.0/0']))
