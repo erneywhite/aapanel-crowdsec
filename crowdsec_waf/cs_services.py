@@ -389,7 +389,7 @@ def alert_paths(a):
 
 def matches(svc, a):
     if svc['scenarios']:
-        return (a.get('scenario') or '') in svc['scenarios']
+        return (a.get('scenario') or '') in svc['scenarios'] + [SCENARIO_NAME % svc['id']]
     return any(fnmatch.fnmatch(p or '', pat) for p in alert_paths(a) for pat in svc['logs'])
 
 
@@ -408,7 +408,8 @@ def attacks(svc, alerts, decisions, now=None, hours=24):
         ip = (a.get('source') or {}).get('ip') or (a.get('source') or {}).get('value') or ''
         if ip:
             ips[ip] = ips.get(ip, 0) + 1
-    bans = [d for d in decisions or [] if svc['scenarios'] and d.get('scenario') in svc['scenarios'] and d.get('type') == 'ban']
+    names = svc['scenarios'] + [SCENARIO_NAME % svc['id']] if svc['scenarios'] else []
+    bans = [d for d in decisions or [] if d.get('scenario') in names and d.get('type') == 'ban']
     return {'alerts': len(mine), 'ips': len(ips), 'hourly': hourly,
             'scenarios': sorted(({'name': k, 'count': v} for k, v in scen.items()), key=lambda x: -x['count']),
             'top_ips': sorted(({'name': k, 'count': v} for k, v in ips.items()), key=lambda x: -x['count'])[:10],
@@ -425,8 +426,73 @@ def load_decisions():
 
 # ---------------------------------------------------------------- сводка и карточка
 
+# ---------------------------------------------------------------- своё условие бана
+
+# какие события парсеров считаются неудачным входом у службы (те же метки, что в сценариях хаба)
+FAIL_FILTERS = {
+    'ssh': "evt.Meta.log_type == 'ssh_failed-auth'",
+    'ftp': "evt.Meta.log_type == 'pftpd_failed-auth'",
+    'mail': "(evt.Meta.log_type == 'dovecot_logs' && evt.Meta.dovecot_login_result == 'auth_failed')"
+            " || evt.Meta.log_type_enh == 'spam-attempt'",
+    'mysql': "evt.Meta.log_type == 'mysql_failed_auth'",
+}
+SCENARIO_DIR = '/etc/crowdsec/scenarios'
+SCENARIO_PREFIX = 'aapanel-svc-'
+SCENARIO_NAME = 'aapanel/svc-%s-bf'
+
+
+def rule_settings():
+    """{служба: {'attempts', 'minutes', 'duration'}} — условие «N отказов за M минут -> бан на срок»."""
+    return dict(core.load_settings().get('service_rules') or {})
+
+
 def ban_settings():
-    return dict(core.load_settings().get('service_bans') or {})
+    return {k: v.get('duration', '') for k, v in rule_settings().items()}
+
+
+def check_rule(service_id, data):
+    """Проверяет условие службы. Порог: 2–100 отказов за 1–1440 минут."""
+    if service_id not in FAIL_FILTERS:
+        raise core.CsError(_('У этой службы нет своих сценариев, её баны идут по общим срокам'))
+    try:
+        attempts, minutes = int(data.get('attempts')), int(data.get('minutes'))
+    except (TypeError, ValueError):
+        raise core.CsError(_('Порог: число попыток и число минут'))
+    if not 2 <= attempts <= 100 or not 1 <= minutes <= 1440:
+        raise core.CsError(_('Попыток от 2 до 100, минут от 1 до 1440'))
+    import cs_rules
+    try:
+        duration = cs_rules.check_duration(data.get('duration'))
+    except cs_rules.RulesError as e:
+        raise core.CsError(str(e))
+    return {'attempts': attempts, 'minutes': minutes, 'duration': duration}
+
+
+def render_scenario(service_id, rule):
+    """Сценарий-ведро: переливается на attempts-м отказе, ведро пустеет за minutes минут."""
+    n, m = rule['attempts'], rule['minutes']
+    leak = max(1, int(round(m * 60.0 / n)))
+    return '\n'.join([
+        '# Managed by the aaPanel CrowdSec WAF plugin. Changes here will be overwritten.',
+        'type: leaky',
+        'name: ' + SCENARIO_NAME % service_id,
+        'description: "%d failed logins to %s in %d minutes"' % (n, BY_ID[service_id]['title'], m),
+        'filter: "%s"' % FAIL_FILTERS[service_id].replace('"', '\\"'),
+        'groupby: evt.Meta.source_ip',
+        'capacity: %d' % (n - 1),
+        'leakspeed: "%ds"' % leak,
+        'blackhole: 1m',
+        'labels:',
+        '  service: %s' % service_id,
+        '  remediation: true',
+        '  confidence: 3',
+        '  spoofable: 0',
+        '  classification:',
+        '    - attack.T1110',
+        '  label: "%s brute force (aaPanel rule)"' % BY_ID[service_id]['title'],
+        '  behavior: "%s:bruteforce"' % service_id,
+        '',
+    ])
 
 
 def overview():
@@ -439,7 +505,7 @@ def _overview():
     cols, acq = installed_collections(), acquisition()
     fw = cs_firewall.status().get('service') == 'active'
     alerts, decisions = load_alerts(), load_decisions()
-    bans = ban_settings()
+    bans = rule_settings()
     out = []
     for svc in SERVICES:
         if not present(svc):
@@ -448,7 +514,7 @@ def _overview():
         att = attacks(svc, alerts, decisions)
         li = login_summary(logins(svc['id'])) if svc['id'] in LOGIN_RULES else None
         out.append({'id': svc['id'], 'title': title(svc), 'chain': steps, 'alerts': att['alerts'], 'bans': att['bans_total'],
-                    'logins': li and {'ok': li['ok'], 'fail': li['fail'], 'ips': li['ips']}, 'ban_duration': bans.get(svc['id'], '')})
+                    'logins': li and {'ok': li['ok'], 'fail': li['fail'], 'ips': li['ips']}, 'rule': bans.get(svc['id']), 'rule_possible': svc['id'] in FAIL_FILTERS})
     return out
 
 
@@ -457,8 +523,9 @@ def detail(service_id):
     if not svc:
         raise core.CsError(_('Неизвестная служба'))
     data = {'id': svc['id'], 'title': title(svc), 'chain': chain(svc), 'scenarios': svc['scenarios'],
-            'attacks': attacks(svc, load_alerts(), load_decisions()), 'ban_duration': ban_settings().get(svc['id'], ''),
-            'has_logins': svc['id'] in LOGIN_RULES, 'ports': port_states(service_ports(svc))}
+            'attacks': attacks(svc, load_alerts(), load_decisions()), 
+            'has_logins': svc['id'] in LOGIN_RULES, 'ports': port_states(service_ports(svc)),
+            'rule': rule_settings().get(svc['id']), 'rule_possible': svc['id'] in FAIL_FILTERS}
     if svc['id'] == 'ssh':
         data['fail2ban'] = fail2ban_status('sshd')
     return data
@@ -475,11 +542,11 @@ def install_collections(service_id):
         raise core.CsError(_('CrowdSec не перезагрузился: %s', err.strip()[-300:]))
 
 
-def ban_scenarios(bans):
-    """{служба: срок} -> [(сценарии, срок)] для профилей CrowdSec, только службы со своими сценариями."""
+def ban_scenarios(rules):
+    """{служба: условие} -> [(служба, сценарии, срок)] для профилей CrowdSec: сценарии хаба и свой."""
     out = []
     for svc in SERVICES:
-        dur = (bans or {}).get(svc['id'])
-        if dur and svc['scenarios']:
-            out.append((svc['id'], svc['scenarios'], dur))
+        r = (rules or {}).get(svc['id'])
+        if r and r.get('duration') and svc['id'] in FAIL_FILTERS:
+            out.append((svc['id'], svc['scenarios'] + [SCENARIO_NAME % svc['id']], r['duration']))
     return out

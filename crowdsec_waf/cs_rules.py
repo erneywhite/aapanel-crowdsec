@@ -83,14 +83,21 @@ def check_duration(value):
 
 def service_bans(settings):
     import cs_services
-    return cs_services.ban_scenarios(settings.get('service_bans') or {})
+    return cs_services.ban_scenarios(settings.get('service_rules') or {})
 
 
-def check_service_bans(data):
+def check_service_rules(data):
     import cs_services
     if not isinstance(data, dict):
         raise RulesError(_('Неверные данные'))
-    return {k: check_duration(v) for k, v in data.items() if k in cs_services.BY_ID and v}
+    out = {}
+    for k, v in data.items():
+        if k in cs_services.FAIL_FILTERS and isinstance(v, dict):
+            try:
+                out[k] = cs_services.check_rule(k, v)
+            except core.CsError as e:
+                raise RulesError(str(e))
+    return out
 
 
 def check_bans(data):
@@ -457,6 +464,17 @@ def build_changes(settings, maps=None):
         changes[os.path.join(CUSTOM_DIR, n)] = None
     for r in custom:
         changes[os.path.join(CUSTOM_DIR, CUSTOM_PREFIX + r['slug'] + '.yaml')] = render_custom_rule(r)
+    # свои сценарии служб «N отказов за M минут»: актуальные пишем, лишние убираем
+    import cs_services
+    try:
+        existing = [n for n in os.listdir(cs_services.SCENARIO_DIR) if n.startswith(cs_services.SCENARIO_PREFIX) and n.endswith('.yaml')]
+    except OSError:
+        existing = []
+    for n in existing:
+        changes[os.path.join(cs_services.SCENARIO_DIR, n)] = None
+    for sid, rule in (settings.get('service_rules') or {}).items():
+        if sid in cs_services.FAIL_FILTERS:
+            changes[os.path.join(cs_services.SCENARIO_DIR, cs_services.SCENARIO_PREFIX + sid + '.yaml')] = cs_services.render_scenario(sid, rule)
     changes.update({
         PROFILES: render_profiles(bans_settings(settings), captcha_settings(settings), service_bans(settings)),
         PARSER: render_parser(exclusions, logs),
@@ -479,7 +497,7 @@ def export_rules(settings, simulation, allowlist):
     cap = dict(captcha_settings(settings))
     cap.pop('secret_key', None)
     return {'format': EXPORT_FORMAT, 'version': 1, 'exported': int(time.time()),
-            'bans': bans_settings(settings), 'captcha': cap, 'service_bans': settings.get('service_bans') or {},
+            'bans': bans_settings(settings), 'captcha': cap, 'service_rules': settings.get('service_rules') or {},
             'exclusions': settings.get('exclusions') or [], 'appsec_rules': settings.get('appsec_rules') or {},
             'custom_rules': settings.get('custom_rules') or [], 'simulation': simulation,
             'allowlist': [{'value': i['value'], 'comment': i.get('comment', '')} for i in allowlist or []]}
@@ -493,8 +511,8 @@ def import_rules(settings, data, sites):
     new = dict(settings)
     if 'bans' in data:
         new['bans'] = check_bans(data['bans'])
-    if 'service_bans' in data:
-        new['service_bans'] = check_service_bans(data['service_bans'])
+    if 'service_rules' in data:
+        new['service_rules'] = check_service_rules(data['service_rules'])
     if 'captcha' in data:
         cap = dict(data['captcha'] or {})
         cap['secret_key'] = captcha_settings(settings).get('secret_key', '')

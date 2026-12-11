@@ -79,15 +79,37 @@ class Profiles(unittest.TestCase):
 
     def test_service_profile(self):
         bans = dict(rules.DEFAULT_BANS)
-        text = rules.render_profiles(bans, dict(rules.DEFAULT_CAPTCHA), sv.ban_scenarios({'ssh': '168h', 'pma': '4h', 'bogus': '1h'}))
+        rs = {'ssh': {'attempts': 5, 'minutes': 10, 'duration': '168h'}, 'pma': {'duration': '4h'}, 'bogus': {'duration': '1h'}}
+        text = rules.render_profiles(bans, dict(rules.DEFAULT_CAPTCHA), sv.ban_scenarios(rs))
         self.assertIn('name: aapanel_service_ssh', text)
         self.assertIn('Alert.GetScenario() in ["crowdsecurity/ssh-bf", ', text)
+        self.assertIn('"aapanel/svc-ssh-bf"]', text)
         self.assertIn('   duration: 168h', text)
         self.assertNotIn('aapanel_service_pma', text)
         self.assertLess(text.index('aapanel_service_ssh'), text.index('aapanel_ip_ban'))
-        self.assertEqual(rules.check_service_bans({'ssh': '168h', 'bogus': '1h', 'ftp': ''}), {'ssh': '168h'})
-        with self.assertRaises(rules.RulesError):
-            rules.check_service_bans({'ssh': 'week'})
+
+    def test_rule(self):
+        self.assertEqual(sv.check_rule('ssh', {'attempts': '5', 'minutes': '10', 'duration': '168h'}),
+                         {'attempts': 5, 'minutes': 10, 'duration': '168h'})
+        for bad in ({'attempts': 1, 'minutes': 10, 'duration': '1h'}, {'attempts': 5, 'minutes': 0, 'duration': '1h'},
+                    {'attempts': 'x', 'minutes': 10, 'duration': '1h'}, {'attempts': 5, 'minutes': 10, 'duration': 'week'}):
+            with self.assertRaises(sv.core.CsError, msg=bad):
+                sv.check_rule('ssh', bad)
+        with self.assertRaises(sv.core.CsError):
+            sv.check_rule('pma', {'attempts': 5, 'minutes': 10, 'duration': '1h'})
+        self.assertEqual(rules.check_service_rules({'ssh': {'attempts': 3, 'minutes': 5, 'duration': '4h'}, 'bogus': {}}),
+                         {'ssh': {'attempts': 3, 'minutes': 5, 'duration': '4h'}})
+
+    def test_scenario(self):
+        text = sv.render_scenario('ssh', {'attempts': 5, 'minutes': 10, 'duration': '168h'})
+        self.assertIn('name: aapanel/svc-ssh-bf', text)
+        self.assertIn("filter: \"evt.Meta.log_type == 'ssh_failed-auth'\"", text)
+        self.assertIn('capacity: 4', text)
+        self.assertIn('leakspeed: "120s"', text)
+        self.assertIn('  remediation: true', text)
+        mail = sv.render_scenario('mail', {'attempts': 3, 'minutes': 60, 'duration': '24h'})
+        self.assertIn("dovecot_login_result == 'auth_failed'", mail)
+        self.assertIn('leakspeed: "1200s"', mail)
 
 
 if __name__ == '__main__':

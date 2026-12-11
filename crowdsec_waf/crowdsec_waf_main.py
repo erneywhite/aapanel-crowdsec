@@ -352,20 +352,22 @@ class crowdsec_waf_main:
         return err(_('Неверные данные'))
 
     @guarded
-    def service_ban_set(self, get):
+    def service_rule_set(self, get):
+        """Своё условие службы: N отказов за M минут -> бан на срок. enabled=0 возвращает общие правила."""
         sid = self._service(get)
-        if not services.BY_ID[sid]['scenarios']:
-            return err(_('У этой службы нет своих сценариев, её баны идут по общим срокам'))
         settings = core.load_settings()
-        bans = dict(settings.get('service_bans') or {})
-        value = (arg(get, 'duration', '') or '').strip()
-        if value:
-            bans[sid] = rules.check_duration(value)
+        rules_ = dict(settings.get('service_rules') or {})
+        if arg_bool(get, 'enabled'):
+            r = services.check_rule(sid, {'attempts': arg(get, 'attempts'), 'minutes': arg(get, 'minutes'), 'duration': arg(get, 'duration')})
+            rules_[sid] = r
+            msg = _('Условие сохранено: %d отказов за %d мин -> бан на %s', r['attempts'], r['minutes'], r['duration'])
         else:
-            bans.pop(sid, None)
-        settings['service_bans'] = bans
+            rules_.pop(sid, None)
+            msg = _('Служба банится по общим правилам')
+        settings['service_rules'] = rules_
+        settings.pop('service_bans', None)
         self._apply_rules(settings)
-        return ok(msg=_('Срок бана для службы: %s', value) if value else _('Служба банится по общим срокам'))
+        return ok(msg=msg)
 
     @guarded
     def fail2ban_set(self, get):

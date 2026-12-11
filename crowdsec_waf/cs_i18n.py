@@ -169,6 +169,10 @@ EN = {
     'Защита FTP: коллекция %s': 'FTP protection: collection %s',
     'Логи MySQL aaPanel подключены: /www/server/data/*.err': 'aaPanel MySQL logs connected: /www/server/data/*.err',
     # cs_services
+    'Условие сохранено: %d отказов за %d мин -> бан на %s': 'Condition saved: %d failures in %d min -> ban for %s',
+    'Служба банится по общим правилам': 'The service uses the common rules',
+    'Порог: число попыток и число минут': 'Threshold: a number of attempts and a number of minutes',
+    'Попыток от 2 до 100, минут от 1 до 1440': 'Attempts from 2 to 100, minutes from 1 to 1440',
     'Лог подключён, новых строк пока не было': 'The log is connected, no new lines yet',
     'CrowdSec не перезагрузился: %s': 'CrowdSec did not reload: %s',
     'CrowdSec не читает %s': 'CrowdSec does not read %s',
@@ -190,12 +194,10 @@ EN = {
     'Порты открыты всем: %s': 'Ports open to everyone: %s',
     'Порты только для белого списка': 'Ports are allowlist only',
     'Почта': 'Mail',
-    'Служба банится по общим срокам': 'The service uses the common ban durations',
     'Служба не запущена': 'The service is not running',
     'Служба работает': 'The service is running',
     'Сначала включите firewall-баунсер: без него CrowdSec не закроет SSH': 'Turn on the firewall bouncer first: without it CrowdSec cannot close SSH',
     'Сначала поставьте коллекцию crowdsecurity/sshd': 'Install the crowdsecurity/sshd collection first',
-    'Срок бана для службы: %s': 'Ban duration for the service: %s',
     'У этой службы нет своих сценариев, её баны идут по общим срокам': 'This service has no scenarios of its own, its bans use the common durations',
     # cs_dash
     'Нельзя удалить: %s': 'Cannot remove: %s',

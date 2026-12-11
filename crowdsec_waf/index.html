@@ -72,6 +72,10 @@ html.dark .csw{
 .csw-st.warn .dot{background:var(--st-warn)}
 .csw-st.bad .dot{background:var(--st-bad)}
 .csw-st.bad{color:var(--st-bad)}
+.csw-rule{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px}
+.csw-rule.off{opacity:.45;pointer-events:none}
+.csw-rule .csw-input.num{width:72px}
+.csw-rule select.csw-input{width:auto}
 .csw-table tr.csw-group td{background:var(--a-bg-soft);font-weight:600;font-size:13px;padding:6px 12px}
 .csw-table tr.is-prot td:first-child{box-shadow:inset 3px 0 0 var(--st-ok)}
 .csw-table tr.is-closed td:first-child{box-shadow:inset 3px 0 0 var(--st-bad)}
@@ -631,6 +635,15 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Активные баны': 'Active bans',
     'Активных банов': 'Active bans',
     'Атаки и баны': 'Attacks and bans',
+    'Условие бана': 'Ban condition',
+    'Срок бана': 'Ban duration',
+    'общее': 'common',
+    'Своё правило для этой службы вместо общего. Считаются неудачные входы с одного адреса; срок применяется и к сценариям хаба этой службы.': 'A rule of its own for this service instead of the common one. Failed logins from one address are counted; the duration also applies to the hub scenarios of this service.',
+    'своё условие': 'own condition',
+    'Если': 'If',
+    'неудачных входов за': 'failed logins in',
+    'минут, бан на': 'minutes, ban for',
+    '{n} за {m} мин → {d}': '{n} in {m} min → {d}',
     'вход под логином {u}': 'login as {u}',
     'по часам за сутки': 'by hour, last 24 hours',
     'Бан 24ч': 'Ban 24h',
@@ -647,7 +660,6 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Порты': 'Ports',
     'Разбанить': 'Unban',
     'Результат': 'Result',
-    'Свой срок для сценариев этой службы. Пусто: общие сроки из «Защиты → Сроки и капча».': 'A duration of its own for this service\'s scenarios. Empty: the common durations from Protection → Durations and captcha.',
     'Способ': 'Method',
     'Успешных входов': 'Successful logins',
     'Чаще всего пробуют адреса': 'Most active addresses',
@@ -656,7 +668,6 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'вход': 'login',
     'за сутки не было': 'none in the last 24 hours',
     'неудачные': 'failed',
-    'общий': 'common',
     'отказ': 'denied',
     'по сценариям службы': 'from the service\'s scenarios',
     'показано {n} из {m}': 'showing {n} of {m}',
@@ -1040,7 +1051,6 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'все сайты': 'all sites',
     '{n} ч': '{n} h',
     'Сроки банов': 'Ban durations',
-    'Срок бана': 'Ban duration',
     'Прогрессивные баны': 'Progressive bans',
     'кто попался снова, сидит дольше': 'repeat offenders stay banned longer',
     'Ступени': 'Steps',
@@ -1469,6 +1479,10 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   }
 
   // Короткое состояние звена для колонки обзора; полный текст в подсказке
+  function ruleText(r) {
+    return t('{n} за {m} мин → {d}', { n: r.attempts, m: r.minutes, d: r.duration });
+  }
+
   function stepCell(steps, key) {
     var c = steps.filter(function (x) { return x.key === key; })[0];
     if (!c) return '<td class="csw-muted">—</td>';
@@ -1490,12 +1504,12 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     if (!list.length) { $('#csw-svc-overview').html('<div class="csw-empty">' + esc(t('Пусто')) + '</div>'); return; }
     var html = '<div class="csw-scroll"><table class="csw-table csw-grid-t csw-big"><thead><tr><th>' + esc(t('Служба')) + '</th><th>' + esc(t('Работа')) + '</th><th>' +
       esc(t('Коллекция')) + '</th><th>' + esc(t('Лог')) + '</th><th>' + esc(t('Порт')) + '</th><th>' + esc(t('Баны')) + '</th><th class="num">' +
-      esc(t('Неудачных входов')) + '</th><th class="num">' + esc(t('Атак за сутки')) + '</th><th class="num">' + esc(t('Банов')) + '</th><th>' + esc(t('Срок бана')) + '</th></tr></thead><tbody>';
+      esc(t('Неудачных входов')) + '</th><th class="num">' + esc(t('Атак за сутки')) + '</th><th class="num">' + esc(t('Банов')) + '</th><th>' + esc(t('Условие бана')) + '</th></tr></thead><tbody>';
     list.forEach(function (x) {
       html += '<tr class="click" data-svc-go="' + esc(x.id) + '"><td><b>' + esc(x.title) + '</b></td>' +
         ['running', 'collection', 'log', 'port', 'firewall'].map(function (k) { return stepCell(x.chain, k); }).join('') + '<td class="num">' +
         (x.logins ? fmtNum(x.logins.fail) + (x.logins.ips ? '<div class="csw-muted sm">' + esc(t('с {n} адресов', { n: fmtNum(x.logins.ips) })) + '</div>' : '') : '<span class="csw-muted">—</span>') +
-        '</td><td class="num">' + fmtNum(x.alerts) + '</td><td class="num">' + fmtNum(x.bans) + '</td><td>' + (x.ban_duration ? esc(x.ban_duration) : '<span class="csw-muted">' + esc(t('общий')) + '</span>') + '</td></tr>';
+        '</td><td class="num">' + fmtNum(x.alerts) + '</td><td class="num">' + fmtNum(x.bans) + '</td><td>' + (x.rule ? esc(ruleText(x.rule)) : '<span class="csw-muted">' + esc(x.rule_possible ? t('общее') : '—') + '') + '</td></tr>';
     });
     $('#csw-svc-overview').html(html + '</tbody></table></div>');
   }
@@ -1594,10 +1608,17 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 
   function renderSvcSettings() {
     var d = state.svc, html = '';
+    if (d.rule_possible) {
+      var r = d.rule || { attempts: 5, minutes: 10, duration: '24h' }, on = !!d.rule;
+      html += '<div class="csw-card"><h4>' + esc(t('Условие бана')) + '</h4><div class="csw-muted" style="margin-bottom:10px">' +
+        esc(t('Своё правило для этой службы вместо общего. Считаются неудачные входы с одного адреса; срок применяется и к сценариям хаба этой службы.')) + '</div>' +
+        '<div style="margin-bottom:10px">' + sw('csw-rule-on', on, '', t('своё условие')) + '</div>' +
+        '<div class="csw-rule' + (on ? '' : ' off') + '">' + esc(t('Если')) + ' <input class="csw-input num" id="csw-rule-n" type="number" min="2" max="100" value="' + r.attempts + '"> ' +
+        esc(t('неудачных входов за')) + ' <input class="csw-input num" id="csw-rule-m" type="number" min="1" max="1440" value="' + r.minutes + '"> ' + esc(t('минут, бан на')) +
+        ' ' + durSelect('csw-rule-d', r.duration) + ' ' +
+        '<button class="csw-btn main" id="csw-rule-save">' + esc(t('Сохранить')) + '</button></div></div>';
+    }
     if (d.scenarios.length) {
-      html += '<div class="csw-card"><h4>' + esc(t('Срок бана')) + '</h4><div class="csw-muted" style="margin-bottom:8px">' + esc(t('Свой срок для сценариев этой службы. Пусто: общие сроки из «Защиты → Сроки и капча».')) +
-        '</div><div class="csw-bar"><input class="csw-input" id="csw-svc-ban" placeholder="например 168h" value="' + esc(d.ban_duration || '') + '" style="width:140px">' +
-        '<button class="csw-btn" id="csw-svc-ban-save">' + esc(t('Сохранить')) + '</button></div></div>';
       html += '<div class="csw-card"><h4>' + esc(t('Сценарии')) + '</h4><div class="csw-scroll"><table class="csw-table"><tbody>';
       d.scenarios.forEach(function (sc) {
         var sim = d.simulated.indexOf(sc) !== -1;
@@ -2723,8 +2744,16 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   $root.on('click', '[data-svc-unban]', function () {
     busy(api('decision_delete', { id: $(this).attr('data-svc-unban') })).then(done).then(function () { loadService(true); loadStatus(); }, function () {});
   });
-  $root.on('click', '#csw-svc-ban-save', function () {
-    busy(api('service_ban_set', { service: state.svcId, duration: $('#csw-svc-ban').val().trim() })).then(done).then(function () { loadService(true); }, function () {});
+  $root.on('change', '#csw-rule-on', function () {
+    $root.find('.csw-rule').toggleClass('off', !this.checked);
+    // выключение сразу возвращает общие правила; включение ждёт «Сохранить»
+    if (!this.checked && state.svc && state.svc.rule) {
+      busy(api('service_rule_set', { service: state.svcId, enabled: 0 })).then(done).then(function () { loadService(true); }, function () {});
+    }
+  });
+  $root.on('click', '#csw-rule-save', function () {
+    busy(api('service_rule_set', { service: state.svcId, enabled: 1, attempts: $('#csw-rule-n').val(), minutes: $('#csw-rule-m').val(), duration: $('#csw-rule-d').val() }))
+      .then(done).then(function () { $root.find('#csw-rule-on').prop('checked', true); loadService(true); }, function () {});
   });
   $root.on('change', '[data-svc-sim]', function () {
     busy(api('scenario_simulation', { item: $(this).attr('data-svc-sim'), on: this.checked ? 1 : 0 })).then(done).then(function () { loadService(true); }, function () { loadService(true); });
