@@ -1,0 +1,42 @@
+{
+  "format": "aapanel-crowdsec-rules",
+  "version": 1,
+  "custom_rules": [
+    {
+      "slug": "secret-dotfiles",
+      "zone": "uri",
+      "match": "regex",
+      "lowercase": true,
+      "mode": "block",
+      "value": "(?:^|/)\\.(?:env(?:[.~_-][^/]*)?$|git(?:/|-credentials|$)|svn/|hg/|bzr/|aws/|azure/|docker(?:/|cfg)|npmrc|pypirc|netrc|boto|ds_store|ssh/|kube/|terraform|claude/|cursor/|anthropic/|continue/|circleci/|gitlab-ci\\.yml|drone\\.yml|github/workflows/|config/gcloud/|vscode/sftp\\.json)",
+      "comment": "Secret hunters: .env, .git, cloud and AI tool keys, CI configs"
+    },
+    {
+      "slug": "backup-files",
+      "zone": "uri",
+      "match": "regex",
+      "lowercase": true,
+      "mode": "block",
+      "value": "(?:^|/)(?:credentials\\.json|sftp-config\\.json)$|\\.(?:sql|sql\\.gz|sql\\.zip|bak|swp)$",
+      "comment": "Database dumps, backups, credential files"
+    },
+    {
+      "slug": "debug-pages",
+      "zone": "uri",
+      "match": "regex",
+      "lowercase": true,
+      "mode": "block",
+      "value": "(?:^|/)(?:php)?info\\.php$|/phpinfo|/_profiler/|^/actuator(?:/|$)",
+      "comment": "phpinfo, Symfony profiler, Spring actuator"
+    },
+    {
+      "slug": "wordpress-probes",
+      "zone": "uri",
+      "match": "regex",
+      "lowercase": true,
+      "mode": "block",
+      "value": "(?:^|/)(?:wp-login\\.php|xmlrpc\\.php|wp-admin/|wp-includes/|wp-content/|wp-config)",
+      "comment": "WordPress probes. Remove if you run WordPress"
+    }
+  ]
+}

@@ -182,3 +182,6 @@ class Custom(unittest.TestCase):
         self.assertTrue(new2['captcha']['enabled'])  # свой секрет есть: капча остаётся
         with self.assertRaises(core.CsError):
             rules.import_rules({}, {'format': 'other'}, set(DOMAINS))
+        only = rules.import_rules(settings, {'format': rules.EXPORT_FORMAT, 'custom_rules': []}, set(DOMAINS))
+        self.assertIsNone(only[1])  # раздела simulation нет: режим наблюдения не трогаем
+        self.assertEqual(only[0]['bans'], settings['bans'])  # и остальное остаётся как было

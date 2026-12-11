@@ -404,12 +404,13 @@ class crowdsec_waf_main:
         new, sim, allow = rules.import_rules(settings, self._json_arg(get, 'data'), set(domains))
         self._apply_rules(new)
         # режим «наблюдать» сценариев: ровно как в файле
-        current = set(rules.simulation_status()['scenarios'])
-        for name in set(sim) - current:
-            core.cscli(['simulation', 'enable', name])
-        for name in current - set(sim):
-            core.cscli(['simulation', 'disable', name])
-        core.run(['systemctl', 'reload', 'crowdsec'], 120)
+        if sim is not None:
+            current = set(rules.simulation_status()['scenarios'])
+            for name in set(sim) - current:
+                core.cscli(['simulation', 'enable', name])
+            for name in current - set(sim):
+                core.cscli(['simulation', 'disable', name])
+            core.run(['systemctl', 'reload', 'crowdsec'], 120)
         have = {i['value'] for i in core.allowlist_items() or []}
         core.ensure_allowlist()
         added = 0

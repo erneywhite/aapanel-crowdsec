@@ -489,7 +489,8 @@ def import_rules(settings, data, sites):
         if len({r['slug'] for r in rules}) != len(rules):
             raise RulesError(_('Имена своих правил повторяются'))
         new['custom_rules'] = rules
-    sim = [core.check_hub_item('scenarios', n)[1] for n in (data.get('simulation') or [])]
+    # None: раздела нет в файле, режим наблюдения сценариев не трогаем
+    sim = [core.check_hub_item('scenarios', n)[1] for n in data['simulation'] or []] if 'simulation' in data else None
     allow = []
     for i in data.get('allowlist') or []:
         scope, value = core.check_target(i.get('value'))
