@@ -289,8 +289,50 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       <button data-sub="scenarios">Сценарии</button>
       <button data-sub="parsers">Парсеры</button>
       <button data-sub="appsec-rules">Правила AppSec</button>
+      <button data-sub="custom">Свои правила</button>
     </div>
     <div class="csw-panes">
+      <div class="csw-sub" data-sub="custom">
+        <div class="csw-bar">
+          <span class="csw-muted">Свои правила AppSec проверяют запросы на защищённых сайтах. Режим «наблюдать» только записывает срабатывания в «Атаки».</span>
+          <span class="grow"></span>
+          <button class="csw-btn" data-act="rules-export">Экспорт настроек</button>
+          <button class="csw-btn" data-act="rules-import">Импорт настроек</button>
+          <input type="file" id="csw-import-file" accept=".json,application/json" style="display:none">
+        </div>
+        <div class="csw-bar">
+          <input class="csw-input" id="csw-cr-slug" placeholder="имя, например block-wp-login" maxlength="41" style="width:200px">
+          <select class="csw-input" id="csw-cr-zone" style="width:auto">
+            <option value="uri">путь (URI)</option>
+            <option value="args">параметры запроса</option>
+            <option value="args_names">имена параметров</option>
+            <option value="body">тело запроса</option>
+            <option value="header">заголовок</option>
+            <option value="method">метод</option>
+            <option value="filename">имя загружаемого файла</option>
+          </select>
+          <input class="csw-input" id="csw-cr-header" placeholder="User-Agent" maxlength="64" style="width:130px;display:none">
+          <select class="csw-input" id="csw-cr-match" style="width:auto">
+            <option value="contains">содержит</option>
+            <option value="startsWith">начинается с</option>
+            <option value="endsWith">заканчивается на</option>
+            <option value="equals">равно</option>
+            <option value="regex">регулярное выражение</option>
+            <option value="libinjectionSQL">SQL-инъекция (libinjection)</option>
+            <option value="libinjectionXSS">XSS (libinjection)</option>
+          </select>
+          <input class="csw-input" id="csw-cr-value" placeholder="значение" maxlength="300" style="width:240px">
+          <label class="csw-switch"><input type="checkbox" id="csw-cr-lower" checked><span class="track"></span><span>без учёта регистра</span></label>
+          <select class="csw-input" id="csw-cr-mode" style="width:auto">
+            <option value="block">блокировать</option>
+            <option value="observe">наблюдать</option>
+          </select>
+          <input class="csw-input" id="csw-cr-comment" placeholder="Комментарий" maxlength="100" style="width:160px">
+          <button class="csw-btn main" data-act="cr-save">Сохранить</button>
+        </div>
+        <div id="csw-custom"><div class="csw-empty">Загрузка…</div></div>
+      </div>
+      <div class="csw-sub on" data-sub="collections" data-also="scenarios parsers appsec-rules">
       <div class="csw-bar">
         <label class="csw-switch"><input type="checkbox" id="csw-hub-all"><span class="track"></span><span>показать доступные в хабе</span></label>
         <input class="csw-input" id="csw-hub-q" placeholder="Фильтр" maxlength="64" style="width:160px">
@@ -298,6 +340,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
         <button class="csw-btn" data-act="hub-upgrade">Обновить хаб</button>
       </div>
       <div id="csw-hub"><div class="csw-empty">Загрузка…</div></div>
+      </div>
     </div>
   </section>
 
@@ -598,6 +641,38 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Перезапуск CrowdSec займёт несколько секунд. Продолжить?': 'Restarting CrowdSec takes a few seconds. Continue?',
     'Продолжить': 'Continue',
     'Трафик': 'Traffic',
+    'Свои правила': 'Custom rules',
+    'Свои правила AppSec проверяют запросы на защищённых сайтах. Режим «наблюдать» только записывает срабатывания в «Атаки».': 'Custom AppSec rules check requests on protected sites. Observe mode only records matches in Attacks.',
+    'Экспорт настроек': 'Export settings',
+    'Импорт настроек': 'Import settings',
+    'имя, например block-wp-login': 'name, for example block-wp-login',
+    'путь (URI)': 'path (URI)',
+    'параметры запроса': 'request parameters',
+    'имена параметров': 'parameter names',
+    'тело запроса': 'request body',
+    'заголовок': 'header',
+    'метод': 'method',
+    'имя загружаемого файла': 'uploaded file name',
+    'содержит': 'contains',
+    'начинается с': 'starts with',
+    'заканчивается на': 'ends with',
+    'равно': 'equals',
+    'регулярное выражение': 'regular expression',
+    'SQL-инъекция (libinjection)': 'SQL injection (libinjection)',
+    'значение': 'value',
+    'без учёта регистра': 'case-insensitive',
+    'блокировать': 'block',
+    'AppSec выключен на вкладке «Статус»: свои правила сохранятся, но работать не будут.': 'AppSec is off on the Status tab: custom rules are saved but will not work.',
+    'Своих правил нет': 'No custom rules',
+    'Условие': 'Condition',
+    'Режим': 'Mode',
+    'Изменить': 'Edit',
+    'Файл не похож на JSON': 'The file does not look like JSON',
+    'Заменить текущие сроки банов, капчу, исключения, режимы и свои правила на настройки из файла? Белый список только дополнится.':
+      'Replace the current ban durations, captcha, exclusions, modes and custom rules with the settings from the file? The allowlist is only extended.',
+    'Импортировать': 'Import',
+    'Удалить правило {name}?': 'Remove rule {name}?',
+
     'Исключения': 'Exclusions',
     'Сроки и капча': 'Durations and captcha',
     'Исключения нужны против ложных срабатываний. Запросы, которые подходят под исключение, не учитываются в сценариях по логам и не проверяются AppSec. Достаточно указать что-то одно: сайт, начало пути или часть User-Agent; заполненные поля должны совпасть все сразу.':
@@ -780,6 +855,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       case 'attacks': state.alertKind = sub; if (state.alerts) renderAlerts(); else loadAlerts(); break;
       case 'traffic': state.trSub = sub; if (state.traffic) renderTraffic(); else loadTraffic(); break;
       case 'hub':
+        if (sub === 'custom') { loadRules('custom'); break; }
         state.hubKind = sub;
         if (sub === 'scenarios' || sub === 'appsec-rules') loadRules(null).then(loadHub); else loadHub();
         break;
@@ -1094,7 +1170,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
             return '<option value="' + o[0] + '"' + (o[0] === m ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
           }).join('') + '</select>';
       }
-      html += '<tr><td class="mono">' + esc(i.name) + '</td><td class="csw-muted">' + esc(i.version) + '</td><td>' + esc(i.description) + '</td><td>' + hubState(i.status) +
+      html += '<tr><td class="mono">' + esc(i.name) + '</td><td class="csw-muted">' + esc(i.version) + '</td><td>' + esc(i.description) + '</td><td style="white-space:nowrap">' + hubState(i.status) +
         (mode ? ' ' + mode : '') + '</td><td class="act">' + (installed
           ? '<button class="csw-btn sm danger" data-act="hub-remove" data-item="' + esc(i.name) + '">' + esc(t('Удалить')) + '</button>'
           : '<button class="csw-btn sm" data-act="hub-install" data-item="' + esc(i.name) + '">' + esc(t('Установить')) + '</button>') + '</td></tr>';
@@ -1111,6 +1187,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       state.rules = res.data;
       if (sub === 'exclusions') renderExclusions();
       if (sub === 'policy') renderPolicy();
+      if (sub === 'custom') renderCustom();
     }, function () {});
   }
 
@@ -1173,6 +1250,42 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 
   function collectSteps() {
     return $('#csw-bn-steps select').map(function () { return $(this).val(); }).get();
+  }
+
+  var ZONE_NAMES = { uri: 'путь (URI)', args: 'параметры запроса', args_names: 'имена параметров', body: 'тело запроса',
+    header: 'заголовок', method: 'метод', filename: 'имя загружаемого файла' };
+  var MATCH_NAMES = { contains: 'содержит', startsWith: 'начинается с', endsWith: 'заканчивается на', equals: 'равно',
+    regex: 'регулярное выражение', libinjectionSQL: 'SQL-инъекция (libinjection)', libinjectionXSS: 'XSS (libinjection)' };
+
+  function renderCustom() {
+    var list = (state.rules && state.rules.custom_rules) || [];
+    $('#csw-custom').html(state.rules.appsec ? '' :
+      '<div class="csw-note warn">' + esc(t('AppSec выключен на вкладке «Статус»: свои правила сохранятся, но работать не будут.')) + '</div>');
+    if (!list.length) { $('#csw-custom').append('<div class="csw-empty">' + esc(t('Своих правил нет')) + '</div>'); return; }
+    var html = '<div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('Имя')) + '</th><th>' + esc(t('Условие')) + '</th><th>' +
+      esc(t('Режим')) + '</th><th>' + esc(t('Комментарий')) + '</th><th></th></tr></thead><tbody>';
+    list.forEach(function (r) {
+      var where = t(ZONE_NAMES[r.zone] || r.zone) + (r.header ? ' ' + r.header : '');
+      html += '<tr><td class="mono">' + esc(r.slug) + '</td><td>' + esc(where) + ' <span class="csw-muted">' + esc(t(MATCH_NAMES[r.match] || r.match)) + '</span> ' +
+        (r.value ? '<span class="csw-mono">' + esc(r.value) + '</span>' : '') + (r.lowercase ? ' <span class="csw-muted">(' + esc(t('без учёта регистра')) + ')</span>' : '') +
+        '</td><td>' + (r.mode === 'observe' ? tag(null, t('наблюдать')) : tag(false, t('блокировать'))) + '</td><td>' + esc(r.comment) +
+        '</td><td class="act"><button class="csw-btn sm" data-act="cr-edit" data-slug="' + esc(r.slug) + '">' + esc(t('Изменить')) + '</button>' +
+        '<button class="csw-btn sm danger" data-act="cr-remove" data-slug="' + esc(r.slug) + '">' + esc(t('Удалить')) + '</button></td></tr>';
+    });
+    $('#csw-custom').append(html + '</tbody></table></div>');
+  }
+
+  function exportRules() {
+    busy(api('rules_export')).then(function (res) {
+      var blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' });
+      var a = document.createElement('a'), d = new Date();
+      function p(n) { return n < 10 ? '0' + n : n; }
+      a.href = URL.createObjectURL(blob);
+      a.download = 'crowdsec-waf-rules-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '.json';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }, function () {});
   }
 
   // ---------------------------------------------------------------- карточка IP
@@ -1516,6 +1629,24 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       allowAdd(String($b.data('ip')), '').then(function () { showIp(state.ipCard); }, function () {});
     }
   });
+  $root.on('change', '#csw-cr-zone', function () { $('#csw-cr-header').toggle($(this).val() === 'header'); });
+  $root.on('change', '#csw-cr-match', function () { $('#csw-cr-value').prop('disabled', /^libinjection/.test($(this).val())); });
+  $root.on('change', '#csw-import-file', function () {
+    var file = this.files && this.files[0];
+    this.value = '';
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var data;
+      try { data = JSON.parse(reader.result); } catch (e) { layer.msg(t('Файл не похож на JSON'), { icon: 2 }); return; }
+      layer.confirm(t('Заменить текущие сроки банов, капчу, исключения, режимы и свои правила на настройки из файла? Белый список только дополнится.'),
+        { title: t('Импорт настроек'), btn: [t('Импортировать'), t('Отмена')], closeBtn: 2 }, function (idx) {
+          layer.close(idx);
+          busy(api('rules_import', { data: JSON.stringify(data) })).then(done).then(function () { loadRules('custom'); }, function () {});
+        });
+    };
+    reader.readAsText(file);
+  });
   $root.on('change', '[data-sim]', function () {
     var name = $(this).attr('data-sim');
     busy(api('scenario_simulation', { item: name, on: this.checked ? 1 : 0 })).then(done).then(function () { return loadRules(null); }).then(renderHub, renderHub);
@@ -1618,6 +1749,33 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       case 'hub-upgrade': busy(api('hub_upgrade')).then(done).then(loadHub, function () {}); break;
       case 'logs-reload': loadLogs(); break;
       case 'ip-card': showIp(String($b.data('ip'))); break;
+      case 'rules-export': exportRules(); break;
+      case 'rules-import': $('#csw-import-file').click(); break;
+      case 'cr-save':
+        var rule = { slug: $('#csw-cr-slug').val().trim(), zone: $('#csw-cr-zone').val(), header: $('#csw-cr-header').val().trim(),
+                     match: $('#csw-cr-match').val(), value: $('#csw-cr-value').val(), lowercase: $('#csw-cr-lower').prop('checked'),
+                     mode: $('#csw-cr-mode').val(), comment: $('#csw-cr-comment').val().trim() };
+        busy(api('custom_rule_save', { rule: JSON.stringify(rule) })).then(done).then(function () {
+          $('#csw-cr-slug, #csw-cr-value, #csw-cr-comment, #csw-cr-header').val('');
+          loadRules('custom');
+        }, function () {});
+        break;
+      case 'cr-edit':
+        var r0 = (state.rules.custom_rules || []).filter(function (x) { return x.slug === String($b.data('slug')); })[0];
+        if (r0) {
+          $('#csw-cr-slug').val(r0.slug); $('#csw-cr-zone').val(r0.zone).trigger('change'); $('#csw-cr-header').val(r0.header);
+          $('#csw-cr-match').val(r0.match).trigger('change'); $('#csw-cr-value').val(r0.value); $('#csw-cr-lower').prop('checked', r0.lowercase);
+          $('#csw-cr-mode').val(r0.mode); $('#csw-cr-comment').val(r0.comment);
+        }
+        break;
+      case 'cr-remove':
+        var slug = String($b.data('slug'));
+        layer.confirm(t('Удалить правило {name}?', { name: esc(slug) }), { title: t('Удаление'), btn: [t('Удалить'), t('Отмена')], closeBtn: 2 }, function (idx) {
+          layer.close(idx);
+          busy(api('custom_rule_remove', { slug: slug })).then(done).then(function () { loadRules('custom'); }, function () {});
+        });
+        break;
+
       case 'ex-add':
         var ex = { site: $('#csw-ex-site').val(), path: $('#csw-ex-path').val().trim(), ua: $('#csw-ex-ua').val().trim(),
                    target: $('#csw-ex-target').val(), comment: $('#csw-ex-comment').val().trim() };

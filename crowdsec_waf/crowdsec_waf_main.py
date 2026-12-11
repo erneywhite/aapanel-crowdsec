@@ -283,6 +283,7 @@ class crowdsec_waf_main:
         logs, domains = rules.site_maps()
         return ok({'bans': rules.bans_settings(settings), 'captcha': cap,
                    'exclusions': settings.get('exclusions') or [], 'appsec_rules': settings.get('appsec_rules') or {},
+                   'custom_rules': settings.get('custom_rules') or [],
                    'simulation': sim, 'sites': sorted(domains), 'appsec': bool(settings.get('appsec')),
                    'connected': os.path.exists(nginx.HTTP_CONF)})
 
@@ -318,6 +319,9 @@ class crowdsec_waf_main:
         self._apply_rules(settings)
         # баунсер читает ключи капчи при старте nginx: обновляем его конфиг и http-уровень
         if os.path.exists(nginx.HTTP_CONF):
+            # шаблон капчи мог появиться с новой версией плагина: без него капча не поднимется,
+            # и баунсер вместо неё молча выдаёт бан
+            nginx.deploy_lua(core.PLUGIN_DIR)
             conf = nginx.bouncer_conf()
             appsec_url = nginx.APPSEC_URL if settings.get('appsec') else ''
             core.write_atomic(nginx.BOUNCER_CONF, nginx.render_bouncer_conf(conf.get('API_KEY', ''), appsec_url,
@@ -364,6 +368,66 @@ class crowdsec_waf_main:
         self._apply_rules(settings)
         return ok(msg={'observe': _('Правило %s только наблюдает', name), 'off': _('Правило %s выключено', name)}
                   .get(mode, _('Правило %s работает', name)))
+
+    @guarded
+    def custom_rule_save(self, get):
+        settings = core.load_settings()
+        rule = rules.check_custom_rule(self._json_arg(get, 'rule'))
+        items = [r for r in settings.get('custom_rules') or [] if r['slug'] != rule['slug']]
+        if len(items) >= 50:
+            return err(_('Не больше 50 своих правил'))
+        settings['custom_rules'] = items + [rule]
+        self._apply_rules(settings)
+        return ok(msg=_('Правило %s сохранено', rule['slug']))
+
+    @guarded
+    def custom_rule_remove(self, get):
+        settings = core.load_settings()
+        slug = str(arg(get, 'slug', ''))
+        items = settings.get('custom_rules') or []
+        settings['custom_rules'] = [r for r in items if r['slug'] != slug]
+        if len(settings['custom_rules']) == len(items):
+            return err(_('Правило не найдено'))
+        self._apply_rules(settings)
+        return ok(msg=_('Правило %s удалено', slug))
+
+    @guarded
+    def rules_export(self, get):
+        settings = core.load_settings()
+        sim = rules.simulation_status()['scenarios'] if core.installed() else []
+        return ok(rules.export_rules(settings, sim, core.allowlist_items() or []))
+
+    @guarded
+    def rules_import(self, get):
+        settings = core.load_settings()
+        logs, domains = rules.site_maps()
+        new, sim, allow = rules.import_rules(settings, self._json_arg(get, 'data'), set(domains))
+        self._apply_rules(new)
+        # режим «наблюдать» сценариев: ровно как в файле
+        current = set(rules.simulation_status()['scenarios'])
+        for name in set(sim) - current:
+            core.cscli(['simulation', 'enable', name])
+        for name in current - set(sim):
+            core.cscli(['simulation', 'disable', name])
+        core.run(['systemctl', 'reload', 'crowdsec'], 120)
+        have = {i['value'] for i in core.allowlist_items() or []}
+        core.ensure_allowlist()
+        added = 0
+        for i in allow:
+            if i['value'] not in have:
+                cmd = ['allowlists', 'add', core.ALLOWLIST, i['value']]
+                if i['comment']:
+                    cmd += ['-d', i['comment']]
+                core.cscli(cmd)
+                added += 1
+        if os.path.exists(nginx.HTTP_CONF):
+            conf = nginx.bouncer_conf()
+            appsec_url = nginx.APPSEC_URL if new.get('appsec') else ''
+            core.write_atomic(nginx.BOUNCER_CONF, nginx.render_bouncer_conf(
+                conf.get('API_KEY', ''), appsec_url, rules.captcha_settings(new)), 0o600)
+            nginx.deploy_lua(core.PLUGIN_DIR)
+            nginx.apply({nginx.HTTP_CONF: nginx.render_http_conf(rules.captcha_settings(new)['enabled'])})
+        return ok(msg=_('Правила импортированы, в белый список добавлено адресов: %d', added))
 
     @guarded
     def scenario_simulation(self, get):

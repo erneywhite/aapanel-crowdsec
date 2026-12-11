@@ -1,4 +1,5 @@
 # Файлы правил CrowdSec, которые строит плагин: профили, исключения, appsec-config
+import json
 import os
 import sys
 import unittest
@@ -129,3 +130,55 @@ class Render(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Custom(unittest.TestCase):
+
+    def test_check(self):
+        r = rules.check_custom_rule({'slug': 'Block-Wp-Login', 'zone': 'uri', 'match': 'contains', 'value': '/wp-login.php',
+                                     'lowercase': 1})
+        self.assertEqual((r['slug'], r['mode'], r['lowercase']), ('block-wp-login', 'block', True))
+        sql = rules.check_custom_rule({'slug': 'sqli', 'zone': 'args', 'match': 'libinjectionSQL', 'value': 'ignored'})
+        self.assertEqual(sql['value'], '')
+        for bad in ({'slug': 'x'}, {'slug': 'ok-name', 'zone': 'cookie', 'value': 'a'},
+                    {'slug': 'ok-name', 'zone': 'header', 'value': 'a'}, {'slug': 'ok-name', 'match': 'regex', 'value': '(['},
+                    {'slug': 'ok-name', 'value': ''}, {'slug': 'ok-name', 'value': 'a\nb'}, {'slug': 'ok-name', 'value': 'a', 'mode': 'ban'}):
+            with self.assertRaises(core.CsError, msg=bad):
+                rules.check_custom_rule(bad)
+
+    def test_render(self):
+        r = rules.check_custom_rule({'slug': 'ua-block', 'zone': 'header', 'header': 'User-Agent', 'match': 'contains',
+                                     'value': 'evil "bot"', 'mode': 'observe', 'comment': 'test'})
+        text = rules.render_custom_rule(r)
+        if yaml:
+            d = docs(text)[0]
+            self.assertEqual(d['name'], 'aapanel/custom-ua-block')
+            self.assertEqual(d['rules'][0], {'zones': ['HEADERS'], 'variables': ['User-Agent'],
+                                             'match': {'type': 'contains', 'value': 'evil "bot"'}})
+        conf = rules.render_appsec_config([], {}, DOMAINS, [r])
+        self.assertIn('  rules:\n    - aapanel/custom-ua-block\n', conf)
+        self.assertIn("#.name in ['aapanel/custom-ua-block']", conf)
+
+    def test_build_files(self):
+        r = rules.check_custom_rule({'slug': 'one', 'value': '/x'})
+        ch = rules.build_changes({'appsec': True, 'custom_rules': [r]}, (LOGS, DOMAINS))
+        self.assertIn(os.path.join(rules.CUSTOM_DIR, 'aapanel-custom-one.yaml'), ch)
+        self.assertIn('aapanel/waf', ch[rules.APPSEC_ACQUIS])
+
+    def test_export_import(self):
+        settings = {'bans': {'duration': '12h', 'progressive': True, 'steps': ['4h', '24h']},
+                    'captcha': {'enabled': True, 'provider': 'turnstile', 'site_key': 'k' * 12, 'secret_key': 's' * 12},
+                    'exclusions': [{'id': '1', 'site': 'a.site', 'path': '/api/', 'ua': '', 'target': 'both', 'comment': ''}],
+                    'appsec_rules': {'crowdsecurity/vpatch-env-access': 'observe'},
+                    'custom_rules': [rules.check_custom_rule({'slug': 'one', 'value': '/x'})]}
+        data = rules.export_rules(settings, ['crowdsecurity/ssh-bf'], [{'value': '198.51.100.1', 'comment': 'home'}])
+        self.assertNotIn('secret_key', data['captcha'])
+        new, sim, allow = rules.import_rules({}, json.loads(json.dumps(data)), set(DOMAINS))
+        self.assertEqual(new['bans']['steps'], ['4h', '24h'])
+        self.assertFalse(new['captcha']['enabled'])  # секрета нет: капча выключена
+        self.assertEqual(new['custom_rules'][0]['slug'], 'one')
+        self.assertEqual((sim, allow), (['crowdsecurity/ssh-bf'], [{'value': '198.51.100.1', 'comment': 'home'}]))
+        new2, __, __ = rules.import_rules(settings, data, set(DOMAINS))
+        self.assertTrue(new2['captcha']['enabled'])  # свой секрет есть: капча остаётся
+        with self.assertRaises(core.CsError):
+            rules.import_rules({}, {'format': 'other'}, set(DOMAINS))

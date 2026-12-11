@@ -62,7 +62,7 @@ def js_used_keys(js):
         found.append((unescape_js(m.group(1)), 't()'))
     # var JOB_TITLES, CLS_NAMES = { k: 'Строка' }: значения переводятся при показе через t(JOB_TITLES[k])
     for line in code.split('\n'):
-        if re.match(r'\s*var (?:JOB|CLS|TARGET)_[A-Z]+ = \{', line):
+        if re.match(r'\s*var (?:JOB|CLS|TARGET|ZONE|MATCH)_[A-Z]+ = \{', line):
             for m in re.finditer(r':\s*' + JS_STR, line):
                 found.append((unescape_js(m.group(1)), 'JOB_*'))
     for m in re.finditer(r"(?<!function )(?<![\w.$])plural\([^'\n]*?" + JS_STR + r"\s*,\s*" + JS_STR + r"\s*,\s*" + JS_STR + r"\s*\)", code):

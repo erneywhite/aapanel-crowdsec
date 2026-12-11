@@ -24,6 +24,9 @@ PROFILES = '/etc/crowdsec/profiles.yaml'
 PARSER = '/etc/crowdsec/parsers/s02-enrich/aapanel-exclusions.yaml'
 APPSEC_CONFIG = '/etc/crowdsec/appsec-configs/aapanel-waf.yaml'
 APPSEC_CONFIG_NAME = 'aapanel/waf'
+CUSTOM_DIR = '/etc/crowdsec/appsec-rules'
+CUSTOM_PREFIX = 'aapanel-custom-'
+CUSTOM_NAME = 'aapanel/custom-'
 PROFILES_ORIGINAL = os.path.join(core.DATA_DIR, 'profiles.yaml.orig')
 BACKUP_DIR = os.path.join(core.DATA_DIR, 'crowdsec-backup')
 CROWDSEC_BIN = '/usr/bin/crowdsec'
@@ -35,6 +38,14 @@ CAPTCHA_PROVIDERS = ('turnstile', 'hcaptcha', 'recaptcha')
 KEY_RE = re.compile(r'^[A-Za-z0-9_.-]{8,200}$')
 RULE_MODES = ('observe', 'off')
 TARGETS = ('logs', 'appsec', 'both')
+
+# Свои правила AppSec: зона запроса -> зона CrowdSec
+CUSTOM_ZONES = {'uri': 'URI', 'args': 'ARGS', 'args_names': 'ARGS_NAMES', 'body': 'RAW_BODY',
+                'header': 'HEADERS', 'method': 'METHOD', 'filename': 'FILENAMES'}
+CUSTOM_MATCH = ('contains', 'startsWith', 'endsWith', 'equals', 'regex', 'libinjectionSQL', 'libinjectionXSS')
+CUSTOM_MODES = ('block', 'observe')
+SLUG_RE = re.compile(r'^[a-z0-9][a-z0-9-]{1,40}$')
+HEADER_RE = re.compile(r'^[A-Za-z0-9-]{1,64}$')
 
 DEFAULT_BANS = {'duration': '4h', 'progressive': False, 'steps': ['4h', '24h', '168h']}
 DEFAULT_CAPTCHA = {'enabled': False, 'provider': 'turnstile', 'site_key': '', 'secret_key': ''}
@@ -113,6 +124,38 @@ def check_exclusion(data, sites):
     comment = core.check_text(data.get('comment'), 100)
     return {'id': data.get('id') or '%x' % int(time.time() * 1000), 'site': site, 'path': path,
             'ua': ua, 'target': target, 'comment': comment}
+
+
+def check_custom_rule(data):
+    slug = (data.get('slug') or '').strip().lower()
+    if not SLUG_RE.match(slug):
+        raise RulesError(_('Имя правила: латиница, цифры и дефис, от 2 до 41 символа'))
+    zone = data.get('zone') or 'uri'
+    if zone not in CUSTOM_ZONES:
+        raise RulesError(_('Неизвестная зона запроса'))
+    header = (data.get('header') or '').strip()
+    if zone == 'header' and not HEADER_RE.match(header):
+        raise RulesError(_('Укажите имя заголовка, например User-Agent'))
+    match = data.get('match') or 'contains'
+    if match not in CUSTOM_MATCH:
+        raise RulesError(_('Неизвестный тип совпадения'))
+    value = data.get('value') or ''
+    if match.startswith('libinjection'):
+        value = ''
+    else:
+        if not value or len(value) > 300 or re.search(r'[\x00-\x1f]', value):
+            raise RulesError(_('Значение: от 1 до 300 символов, без переводов строки'))
+        if match == 'regex':
+            try:
+                re.compile(value)
+            except re.error as e:
+                raise RulesError(_('Ошибка в регулярном выражении: %s', e))
+    mode = data.get('mode') or 'block'
+    if mode not in CUSTOM_MODES:
+        raise RulesError(_('Неизвестный режим правила'))
+    return {'slug': slug, 'zone': zone, 'header': header if zone == 'header' else '', 'match': match,
+            'value': value, 'lowercase': bool(data.get('lowercase')), 'mode': mode,
+            'comment': core.check_text(data.get('comment'), 100)}
 
 
 # ---------------------------------------------------------------- шаблоны
@@ -212,18 +255,40 @@ def appsec_condition(ex, site_domains):
     return ' && '.join(parts)
 
 
-def render_appsec_config(exclusions, rule_modes, site_domains):
+def render_custom_rule(rule):
+    """Своё правило AppSec. Строки через json.dumps: JSON-строка — это и валидная строка YAML."""
+    q = json.dumps
+    zone = CUSTOM_ZONES[rule['zone']]
+    out = [MARK, 'name: %s' % q(CUSTOM_NAME + rule['slug']),
+           'description: %s' % q(rule.get('comment') or 'aaPanel CrowdSec WAF custom rule'),
+           'rules:', '  - zones:', '      - %s' % zone]
+    if rule['zone'] == 'header':
+        out += ['    variables:', '      - %s' % q(rule['header'])]
+    if rule.get('lowercase'):
+        out += ['    transform:', '      - lowercase']
+    out += ['    match:', '      type: %s' % rule['match']]
+    # libinjection значение не использует, но CrowdSec без него не загружает правило («no match value defined»)
+    out.append('      value: %s' % q(rule['value'] or 'libinjection'))
+    out += ['labels:', '  type: exploit', '  service: http', '  confidence: 2', '  spoofable: 0',
+            '  behavior: "http:exploit"', '  label: %s' % q('aaPanel custom: ' + rule['slug'])]
+    return '\n'.join(out) + '\n'
+
+
+def render_appsec_config(exclusions, rule_modes, site_domains, custom=()):
     """None, если настраивать нечего: тогда файл не нужен и из acquis его убираем."""
     conds = [c for c in (appsec_condition(ex, site_domains) for ex in exclusions
                          if ex['target'] in ('appsec', 'both')) if c]
     off = sorted(n for n, m in rule_modes.items() if m == 'off')
-    observe = sorted(n for n, m in rule_modes.items() if m == 'observe')
-    if not (conds or off or observe):
+    observe = sorted([n for n, m in rule_modes.items() if m == 'observe'] +
+                     [CUSTOM_NAME + r['slug'] for r in custom if r['mode'] == 'observe'])
+    if not (conds or off or observe or custom):
         return None
     out = [MARK, 'name: %s' % APPSEC_CONFIG_NAME]
     if off:
         out += ['on_load:', '  - apply:'] + ['      - RemoveInBandRuleByName(%s)' % _expr_str(n) for n in off]
     blocks = []
+    if custom:
+        blocks += ['  rules:'] + ['    - %s%s' % (CUSTOM_NAME, r['slug']) for r in custom]
     if conds:
         blocks += ['  pre_eval:'] + sum((['    - filter: "%s"' % c, '      apply:',
                                           '        - SkipProcessing("aapanel exclusion")'] for c in conds), [])
@@ -355,14 +420,78 @@ def build_changes(settings, maps=None):
     """Все файлы CrowdSec, которые строит плагин, по его настройкам."""
     logs, domains = maps or site_maps()
     exclusions = settings.get('exclusions') or []
-    appsec_conf = render_appsec_config(exclusions, settings.get('appsec_rules') or {}, domains)
-    changes = {
+    custom = settings.get('custom_rules') or []
+    appsec_conf = render_appsec_config(exclusions, settings.get('appsec_rules') or {}, domains, custom)
+    changes = {}
+    # файлы своих правил: актуальные пишем, удалённые из настроек убираем
+    try:
+        existing = [n for n in os.listdir(CUSTOM_DIR) if n.startswith(CUSTOM_PREFIX) and n.endswith('.yaml')]
+    except OSError:
+        existing = []
+    for n in existing:
+        changes[os.path.join(CUSTOM_DIR, n)] = None
+    for r in custom:
+        changes[os.path.join(CUSTOM_DIR, CUSTOM_PREFIX + r['slug'] + '.yaml')] = render_custom_rule(r)
+    changes.update({
         PROFILES: render_profiles(bans_settings(settings), captcha_settings(settings)),
         PARSER: render_parser(exclusions, logs),
         APPSEC_CONFIG: appsec_conf,
-    }
+    })
     if settings.get('appsec'):
         changes[APPSEC_ACQUIS] = appsec_acquis_text(settings.get('crs'), appsec_conf is not None)
     else:
         changes[APPSEC_ACQUIS] = None
     return changes
+
+
+# ---------------------------------------------------------------- экспорт и импорт
+
+EXPORT_FORMAT = 'aapanel-crowdsec-rules'
+
+
+def export_rules(settings, simulation, allowlist):
+    """Настройки правил одним JSON. Секрет капчи не выгружаем: файл могут переслать."""
+    cap = dict(captcha_settings(settings))
+    cap.pop('secret_key', None)
+    return {'format': EXPORT_FORMAT, 'version': 1, 'exported': int(time.time()),
+            'bans': bans_settings(settings), 'captcha': cap,
+            'exclusions': settings.get('exclusions') or [], 'appsec_rules': settings.get('appsec_rules') or {},
+            'custom_rules': settings.get('custom_rules') or [], 'simulation': simulation,
+            'allowlist': [{'value': i['value'], 'comment': i.get('comment', '')} for i in allowlist or []]}
+
+
+def import_rules(settings, data, sites):
+    """Проверяет файл экспорта и возвращает (новые настройки, сценарии для симуляции, белый список).
+    Секрет капчи берётся из текущих настроек: в файле его нет."""
+    if not isinstance(data, dict) or data.get('format') != EXPORT_FORMAT:
+        raise RulesError(_('Это не файл правил CrowdSec WAF'))
+    new = dict(settings)
+    if 'bans' in data:
+        new['bans'] = check_bans(data['bans'])
+    if 'captcha' in data:
+        cap = dict(data['captcha'] or {})
+        cap['secret_key'] = captcha_settings(settings).get('secret_key', '')
+        if cap.get('enabled') and not cap['secret_key']:
+            cap['enabled'] = False  # без секрета капча не заработает: импортируем выключенной
+        new['captcha'] = check_captcha(cap)
+    if 'exclusions' in data:
+        new['exclusions'] = [check_exclusion(e, sites) for e in (data['exclusions'] or [])][:100]
+    if 'appsec_rules' in data:
+        modes = {}
+        for name, mode in (data['appsec_rules'] or {}).items():
+            core.check_hub_item('appsec-rules', name)
+            if mode not in RULE_MODES:
+                raise RulesError(_('Неизвестный режим правила'))
+            modes[name] = mode
+        new['appsec_rules'] = modes
+    if 'custom_rules' in data:
+        rules = [check_custom_rule(r) for r in (data['custom_rules'] or [])][:50]
+        if len({r['slug'] for r in rules}) != len(rules):
+            raise RulesError(_('Имена своих правил повторяются'))
+        new['custom_rules'] = rules
+    sim = [core.check_hub_item('scenarios', n)[1] for n in (data.get('simulation') or [])]
+    allow = []
+    for i in data.get('allowlist') or []:
+        scope, value = core.check_target(i.get('value'))
+        allow.append({'value': value, 'comment': core.check_text(i.get('comment'), 100)})
+    return new, sim, allow
