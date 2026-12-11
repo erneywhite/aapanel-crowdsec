@@ -315,6 +315,21 @@ def ensure_bouncer(settings):
     return False
 
 
+def ensure_cjson():
+    """Баунсеру нужен модуль cjson. В одних сборках nginx aaPanel он есть, в других нет: тогда ставим
+    пакет lua-cjson из репозитория дистрибутива."""
+    if nginx.cjson_dirs():
+        return False
+    say(_('В nginx нет модуля cjson, ставлю пакет lua-cjson'))
+    code, out, err = core.run(['apt-get', 'install', '-y'] + APT_OPTS + ['lua-cjson'], 600)
+    if code != 0:
+        sh(['apt-get', 'update'], 600)
+        sh(['apt-get', 'install', '-y'] + APT_OPTS + ['lua-cjson'], 600)
+    if not nginx.cjson_dirs():
+        raise core.CsError(_('Пакет lua-cjson установлен, но cjson.so для Lua 5.1 не найден'))
+    return True
+
+
 def connect_nginx(settings):
     """Баунсер, библиотеки и http-конфиг. Возвращает True, если nginx перезагружен."""
     lua = nginx.lua_status()
@@ -325,6 +340,7 @@ def connect_nginx(settings):
         say(_('В nginx нет модуля Lua: баунсер не подключаю. CrowdSec будет только находить атаки. '
               'Как добавить Lua, написано в README плагина.'))
         return False
+    ensure_cjson()
     changed = ensure_bouncer(settings)
     say(_('Копирую Lua-библиотеки в %s', nginx.LUA_HOME))
     nginx.deploy_lua(core.PLUGIN_DIR)

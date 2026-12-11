@@ -157,6 +157,14 @@ pf:
         self.assertEqual(fw.read_hooks(fw.set_hooks('mode: nftables\n', ['input'])), ['input'])
 
 
+class Cjson(unittest.TestCase):
+
+    def test_cpath(self):
+        text = nginx.render_http_conf(False, cpath=['/usr/lib/x86_64-linux-gnu/lua/5.1'])
+        self.assertIn('package.cpath = "/usr/lib/x86_64-linux-gnu/lua/5.1/?.so;" .. package.cpath', text)
+        self.assertIn('package.cpath = "" .. package.cpath', nginx.render_http_conf(False, cpath=[]))
+
+
 class Restrict(unittest.TestCase):
 
     def test_render(self):

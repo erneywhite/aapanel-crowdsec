@@ -74,7 +74,15 @@ def reload_nginx():
 
 # ---------------------------------------------------------------- шаблоны
 
-def render_http_conf(captcha=False):
+def cjson_dirs():
+    """Каталоги с cjson.so для LuaJIT (C API Lua 5.1): сборка aaPanel кладёт его в /usr/local/lib/lua/5.1,
+    пакет lua-cjson — в /usr/lib/<arch>/lua/5.1. Без cjson баунсер не загрузится."""
+    import glob
+    return [d for d in ['/usr/local/lib/lua/5.1'] + sorted(glob.glob('/usr/lib/*/lua/5.1'))
+            if os.path.exists(os.path.join(d, 'cjson.so'))]
+
+
+def render_http_conf(captcha=False, cpath=None):
     # Ошибка в init_by_lua не должна валить nginx: при сбое пишем в error.log и оставляем
     # сайты без проверки. Иначе одна проблема с ключом LAPI положила бы все сайты сервера.
     # Общий error_log в nginx aaPanel стоит на уровне crit, ошибки init туда не попадут:
@@ -93,6 +101,7 @@ init_by_lua_block {
         end
     end
     package.path = "%(lua)s/lua/?.lua;" .. package.path
+    package.cpath = "%(cpath)s" .. package.cpath
     local ok, cs = pcall(require, "crowdsec")
     if not ok then
         ngx.log(ngx.ERR, "[CrowdSec WAF] cannot load the bouncer: ", cs)
@@ -122,7 +131,8 @@ init_worker_by_lua_block {
     end
 }
 ''' % {'mark': MARK, 'lua': LUA_HOME, 'conf': BOUNCER_CONF, 'state': INIT_STATE,
-       'resolver': resolver_line() if captcha else ''}
+       'resolver': resolver_line() if captcha else '',
+       'cpath': ''.join(d + '/?.so;' for d in (cjson_dirs() if cpath is None else cpath))}
 
 
 def init_state():

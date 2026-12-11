@@ -169,6 +169,8 @@ EN = {
     'Защита FTP: коллекция %s': 'FTP protection: collection %s',
     'Логи MySQL aaPanel подключены: /www/server/data/*.err': 'aaPanel MySQL logs connected: /www/server/data/*.err',
     # cs_services
+    'В nginx нет модуля cjson, ставлю пакет lua-cjson': 'nginx has no cjson module, installing the lua-cjson package',
+    'Пакет lua-cjson установлен, но cjson.so для Lua 5.1 не найден': 'The lua-cjson package is installed, but cjson.so for Lua 5.1 was not found',
     'Добавлена ротация /var/log/messages: раз в неделю, 4 сжатых копии': 'Added rotation for /var/log/messages: weekly, 4 compressed copies',
     'Перебор входа в панель: забанены %s': 'Panel login guessing: banned %s',
     'CrowdSec больше не читает дубли: %s': 'CrowdSec no longer reads duplicate sources: %s',
