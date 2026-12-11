@@ -91,6 +91,7 @@ EN = {
     'AppSec выключен': 'AppSec is off',
     'Плагин отключён от nginx. CrowdSec остался установлен.': 'The plugin is disconnected from nginx. CrowdSec stays installed.',
     'Ошибка: %s': 'Error: %s',
+    'Адрес сервера %s добавлен в белый список': 'Server address %s added to the allowlist',
     # crowdsec_waf_main
     'Защита сайта %s выключена': 'Protection for %s is off',
     'Сайт %s защищён': '%s is protected',

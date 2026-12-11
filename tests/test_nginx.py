@@ -1,0 +1,132 @@
+# Шаблоны nginx, разбор конфигов сайтов aaPanel и откат apply() без настоящего nginx
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', 'crowdsec_waf'))
+os.environ.setdefault('CSW_LANG', 'ru')
+
+import cs_core as core  # noqa: E402
+import cs_nginx as nginx  # noqa: E402
+import cs_setup as setup  # noqa: E402
+
+VHOST = '''server
+{
+    listen 80;
+    listen 443 ssl ;
+    server_name game.example.com www.game.example.com;
+    include /www/server/panel/vhost/nginx/extension/game.example.com/*.conf;
+    server_name _;
+}
+'''
+
+
+class Templates(unittest.TestCase):
+
+    def test_parse_vhost(self):
+        info = nginx.parse_vhost(VHOST)
+        self.assertEqual(info['site'], 'game.example.com')
+        self.assertEqual(info['domains'], ['game.example.com', 'www.game.example.com'])
+        self.assertTrue(info['ssl'])
+        self.assertIsNone(nginx.parse_vhost('server { listen 80; }'))
+
+    def test_site_conf(self):
+        on = nginx.render_site_conf(True)
+        self.assertIn('access_by_lua_block', on)
+        self.assertIn('if crowdsec_waf_ready then', on)
+        self.assertNotIn('crowdsec_disable_appsec', on)
+        self.assertIn('set $crowdsec_disable_appsec 1;', nginx.render_site_conf(False))
+
+    def test_http_conf(self):
+        text = nginx.render_http_conf()
+        self.assertIn(nginx.LUA_HOME + '/lua/?.lua;', text)
+        self.assertIn(nginx.BOUNCER_CONF, text)
+        self.assertIn('pcall(require, "crowdsec")', text)
+        # ни одного error(): сбой баунсера не должен останавливать nginx
+        self.assertNotIn('error(', text)
+        self.assertEqual(text.count('{'), text.count('}'))
+
+    def test_bouncer_conf_roundtrip(self):
+        conf = nginx.parse_bouncer_conf(nginx.render_bouncer_conf('KEY123', nginx.APPSEC_URL))
+        self.assertEqual(conf['API_KEY'], 'KEY123')
+        self.assertEqual(conf['APPSEC_URL'], 'http://127.0.0.1:7422')
+        self.assertEqual(conf['MODE'], 'stream')
+        self.assertEqual(conf['APPSEC_FAILURE_ACTION'], 'passthrough')
+        self.assertEqual(nginx.parse_bouncer_conf(nginx.render_bouncer_conf('K'))['APPSEC_URL'], '')
+
+    def test_site_name_checks(self):
+        for bad in ('', '..', 'a/b', 'a b', '../../etc'):
+            with self.assertRaises(core.CsError, msg=bad):
+                nginx.site_conf_path(bad)
+
+    def test_appsec_acquis(self):
+        self.assertIn('crowdsecurity/appsec-default', setup.appsec_acquis_text(False))
+        self.assertNotIn('crowdsecurity/crs', setup.appsec_acquis_text(False))
+        self.assertIn('  - crowdsecurity/crs\n', setup.appsec_acquis_text(True))
+        self.assertIn('listen_addr: 127.0.0.1:7422', setup.appsec_acquis_text(True))
+
+
+class Apply(unittest.TestCase):
+    """apply() пишет файлы, гоняет nginx -t и откатывает всё при ошибке."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.saved = (nginx.test_config, nginx.reload_nginx, nginx.BACKUP_DIR)
+        nginx.BACKUP_DIR = os.path.join(self.tmp, 'backup')
+        self.reloads = 0
+        self.results = []
+
+        def fake_test():
+            return self.results.pop(0)
+
+        def fake_reload():
+            self.reloads += 1
+        nginx.test_config = fake_test
+        nginx.reload_nginx = fake_reload
+        self.a = os.path.join(self.tmp, 'a.conf')
+        self.b = os.path.join(self.tmp, 'sub', 'b.conf')
+        with open(self.a, 'w') as f:
+            f.write('old a')
+
+    def tearDown(self):
+        nginx.test_config, nginx.reload_nginx, nginx.BACKUP_DIR = self.saved
+        shutil.rmtree(self.tmp)
+
+    def read(self, p):
+        with open(p) as f:
+            return f.read()
+
+    def test_success(self):
+        self.results = [(True, ''), (True, '')]
+        nginx.apply({self.a: 'new a', self.b: 'new b'})
+        self.assertEqual(self.read(self.a), 'new a')
+        self.assertEqual(self.read(self.b), 'new b')
+        self.assertEqual(self.reloads, 1)
+        self.assertEqual(len(os.listdir(nginx.BACKUP_DIR)), 1)
+
+    def test_rollback(self):
+        self.results = [(True, ''), (False, 'unknown directive')]
+        with self.assertRaises(core.CsError):
+            nginx.apply({self.a: 'new a', self.b: 'new b'})
+        self.assertEqual(self.read(self.a), 'old a')
+        self.assertFalse(os.path.exists(self.b))
+        self.assertEqual(self.reloads, 0)
+
+    def test_delete_and_rollback(self):
+        self.results = [(True, ''), (False, 'boom')]
+        with self.assertRaises(core.CsError):
+            nginx.apply({self.a: None})
+        self.assertEqual(self.read(self.a), 'old a')
+
+    def test_broken_before(self):
+        self.results = [(False, 'already broken')]
+        with self.assertRaises(core.CsError):
+            nginx.apply({self.a: 'new a'})
+        self.assertEqual(self.read(self.a), 'old a')
+
+
+if __name__ == '__main__':
+    unittest.main()

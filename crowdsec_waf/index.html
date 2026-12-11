@@ -1,0 +1,958 @@
+<style>
+/* Цвета из переменных панели: плагин сам совпадает со светлой и тёмной темой и с акцентом */
+.csw{
+  --a-bg:var(--color-bg-2,#fff);
+  --a-bg-soft:var(--color-bg-3,#f2f5f9);
+  --a-text:var(--color-text-base,#3a424d);
+  --a-text-strong:var(--color-text-1,#131313);
+  --a-muted:var(--color-text-3,#999);
+  --a-border:var(--color-border,#dcdfe6);
+  --a-accent:var(--color-primary,#20a53a);
+  --a-danger:var(--color-error,#e73a33);
+  --a-warn:var(--color-warning,#ffae45);
+  color:var(--a-text);background:var(--a-bg);font-size:13px;line-height:1.5;
+  padding:14px 18px 18px;min-height:520px;box-sizing:border-box;
+}
+/* Окно постоянного размера: статус и вкладки закреплены, прокручивается содержимое вкладки */
+#csw{display:flex;flex-direction:column;height:calc(100vh - 130px);min-height:0;padding-bottom:0}
+#csw > .csw-status,#csw > .csw-tabs{flex:none}
+.csw-panes{flex:1;min-height:0;overflow-y:auto;padding-bottom:18px;margin-right:-10px;padding-right:10px}
+.csw *{box-sizing:border-box}
+.csw-status{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px 12px;
+  border:1px solid var(--a-border);border-radius:6px;background:var(--a-bg-soft);margin-bottom:12px}
+.csw-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--a-accent);margin-right:6px}
+.csw-dot.warn{background:var(--a-warn)}
+.csw-dot.bad{background:var(--a-danger)}
+.csw-status .grow{flex:1}
+.csw-tabs{display:flex;gap:4px;border-bottom:1px solid var(--a-border);margin-bottom:12px;flex-wrap:wrap}
+.csw-tab{padding:7px 14px;cursor:pointer;border:0;background:none;color:var(--a-text);
+  border-bottom:2px solid transparent;margin-bottom:-1px;font-size:13px}
+.csw-tab.on{color:var(--a-accent);border-bottom-color:var(--a-accent)}
+.csw-tab .cnt{display:inline-block;min-width:18px;padding:0 5px;margin-left:5px;border-radius:9px;
+  font-size:11px;line-height:17px;text-align:center;background:var(--a-accent);color:#fff}
+.csw-pane{display:none}.csw-pane.on{display:block}
+.csw-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.csw-bar .grow{flex:1}
+.csw-btn{border:1px solid var(--a-border);background:var(--a-bg);color:var(--a-text);border-radius:4px;
+  padding:5px 12px;cursor:pointer;font-size:12px;line-height:18px;white-space:nowrap}
+.csw-btn:hover{border-color:var(--a-accent);color:var(--a-accent)}
+.csw-btn.main{background:var(--a-accent);border-color:var(--a-accent);color:#fff}
+.csw-btn.main:hover{opacity:.9;color:#fff}
+.csw-btn.danger{color:var(--a-danger)}
+.csw-btn.danger:hover{border-color:var(--a-danger)}
+.csw-btn.sm{padding:2px 8px}
+.csw-btn[disabled]{opacity:.45;cursor:not-allowed;pointer-events:none}
+.csw-input{border:1px solid var(--a-border);background:var(--a-bg);color:var(--a-text);border-radius:4px;
+  padding:5px 10px;font-size:13px;width:220px}
+.csw-input:focus{outline:none;border-color:var(--a-accent)}
+.csw-table{width:100%;border-collapse:collapse}
+.csw-table th{text-align:left;font-weight:500;color:var(--a-muted);padding:6px 8px;border-bottom:1px solid var(--a-border);white-space:nowrap}
+.csw-table td{padding:6px 8px;border-bottom:1px solid var(--a-border);vertical-align:top}
+.csw-table tr:last-child td{border-bottom:0}
+.csw-table tr:hover td{background:var(--a-bg-soft)}
+.csw-table .mono{font-family:Menlo,Consolas,monospace;font-size:12px;word-break:break-all}
+.csw-table .act{text-align:right;white-space:nowrap}
+.csw-table .act .csw-btn{margin-left:4px}
+.csw-table tr.click{cursor:pointer}
+.csw-scroll{overflow:clip;border:1px solid var(--a-border);border-radius:6px}
+.csw-scroll .csw-table th{position:sticky;top:0;background:var(--a-bg);z-index:1}
+.csw-tag{display:inline-block;padding:0 6px;border-radius:3px;font-size:11px;line-height:17px;margin-left:4px;
+  border:1px solid currentColor;white-space:nowrap}
+.csw-tag.ok{color:var(--a-accent)}
+.csw-tag.bad{color:var(--a-danger)}
+.csw-tag.warn{color:var(--a-warn)}
+.csw-tag.muted{color:var(--a-muted)}
+.csw-note{padding:8px 12px;border-radius:6px;border:1px solid var(--a-border);background:var(--a-bg-soft);margin:10px 0}
+.csw-note.warn{border-color:var(--a-warn)}
+.csw-note.bad{border-color:var(--a-danger)}
+.csw-note code,.csw-mono{font-family:Menlo,Consolas,monospace;font-size:12px}
+.csw-muted{color:var(--a-muted)}
+.csw-empty{padding:30px;text-align:center;color:var(--a-muted)}
+.csw-log{font-family:Menlo,Consolas,monospace;font-size:12px;line-height:1.45;white-space:pre-wrap;word-break:break-all;
+  background:#1e1f22;color:#d4d4d4;border-radius:6px;padding:10px 12px;height:clamp(240px,40vh,600px);overflow:auto;margin:0}
+.csw-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+.csw-card{border:1px solid var(--a-border);border-radius:6px;padding:10px 12px}
+.csw-card h4{margin:0 0 6px;font-size:13px;font-weight:600;display:flex;align-items:center}
+.csw-card .line{color:var(--a-muted);font-size:12px}
+.csw-section{margin-top:18px}
+.csw-section h4{margin:0 0 8px;font-size:13px}
+.csw-seg{display:inline-flex;border:1px solid var(--a-border);border-radius:4px;overflow:hidden}
+.csw-seg button{border:0;background:var(--a-bg);color:var(--a-text);padding:5px 14px;font-size:12px;cursor:pointer}
+.csw-seg button+button{border-left:1px solid var(--a-border)}
+.csw-seg button.on{background:var(--a-accent);color:#fff}
+.csw-switch{display:inline-flex;gap:10px;align-items:center;cursor:pointer;user-select:none}
+.csw-switch input{position:absolute;opacity:0;pointer-events:none}
+.csw-switch .track{flex:none;width:32px;height:18px;border-radius:9px;background:var(--a-border);position:relative;transition:background .15s}
+.csw-switch .track:after{content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s}
+.csw-switch input:checked + .track{background:var(--a-accent)}
+.csw-switch input:checked + .track:after{left:16px}
+.csw-switch input:disabled + .track{opacity:.45;cursor:not-allowed}
+.csw-switch input:focus-visible + .track{outline:2px solid var(--a-accent);outline-offset:2px}
+.csw-kv{display:grid;grid-template-columns:150px 1fr;gap:4px 12px}
+.csw-kv .k{color:var(--a-muted)}
+.csw-dlg{padding:16px 20px;font-size:13px;line-height:1.6}
+</style>
+
+<div class="csw" id="csw">
+  <div class="csw-status" id="csw-status"><span class="csw-muted">Загрузка…</span></div>
+
+  <div class="csw-tabs">
+    <button class="csw-tab on" data-tab="status">Статус</button>
+    <button class="csw-tab" data-tab="sites">Сайты</button>
+    <button class="csw-tab" data-tab="decisions">Блокировки<span class="cnt" id="csw-dec-cnt" style="display:none"></span></button>
+    <button class="csw-tab" data-tab="alerts">Атаки</button>
+    <button class="csw-tab" data-tab="allow">Белый список</button>
+    <button class="csw-tab" data-tab="hub">Сценарии</button>
+    <button class="csw-tab" data-tab="logs">Журнал</button>
+  </div>
+
+  <div class="csw-panes">
+  <div class="csw-pane on" data-pane="status">
+    <div id="csw-overview"><div class="csw-empty">Загрузка…</div></div>
+    <div class="csw-section" id="csw-job-box" style="display:none">
+      <div class="csw-bar">
+        <strong id="csw-job-title"></strong>
+        <span id="csw-job-state"></span>
+      </div>
+      <pre class="csw-log" id="csw-job-log"></pre>
+    </div>
+  </div>
+
+  <div class="csw-pane" data-pane="sites">
+    <div class="csw-bar">
+      <input class="csw-input" id="csw-site-q" placeholder="Фильтр по имени или домену" maxlength="64">
+      <span class="grow"></span>
+      <span class="csw-muted" id="csw-sites-sum"></span>
+    </div>
+    <div id="csw-sites"><div class="csw-empty">Загрузка…</div></div>
+  </div>
+
+  <div class="csw-pane" data-pane="decisions">
+    <div class="csw-bar">
+      <input class="csw-input" id="csw-ban-ip" placeholder="IP или подсеть" maxlength="64">
+      <select class="csw-input" id="csw-ban-dur" style="width:auto">
+        <option value="1h">1 час</option>
+        <option value="4h" selected>4 часа</option>
+        <option value="24h">сутки</option>
+        <option value="7d">неделя</option>
+        <option value="30d">месяц</option>
+        <option value="365d">год</option>
+      </select>
+      <input class="csw-input" id="csw-ban-reason" placeholder="Причина (необязательно)" maxlength="200">
+      <button class="csw-btn main" data-act="ban">Заблокировать</button>
+      <span class="grow"></span>
+      <button class="csw-btn" data-act="decisions-reload">Обновить</button>
+    </div>
+    <div id="csw-capi-note"></div>
+    <div id="csw-decisions"><div class="csw-empty">Загрузка…</div></div>
+  </div>
+
+  <div class="csw-pane" data-pane="alerts">
+    <div class="csw-bar">
+      <input class="csw-input" id="csw-alert-q" placeholder="Фильтр по IP, сценарию, стране" maxlength="64">
+      <select class="csw-input" id="csw-alert-kind" style="width:auto">
+        <option value="all">все</option>
+        <option value="waf">AppSec (WAF)</option>
+        <option value="logs">по логам</option>
+        <option value="manual">ручные</option>
+      </select>
+      <span class="grow"></span>
+      <button class="csw-btn" data-act="alerts-reload">Обновить</button>
+    </div>
+    <div id="csw-alerts"><div class="csw-empty">Загрузка…</div></div>
+  </div>
+
+  <div class="csw-pane" data-pane="allow">
+    <div class="csw-note">Адреса из белого списка CrowdSec не блокирует: ни по логам, ни по AppSec, ни ручным решением. Внесите сюда свой домашний IP, адреса мониторинга и своих серверов.</div>
+    <div class="csw-bar">
+      <input class="csw-input" id="csw-allow-ip" placeholder="IP или подсеть" maxlength="64">
+      <input class="csw-input" id="csw-allow-comment" placeholder="Комментарий" maxlength="100">
+      <button class="csw-btn main" data-act="allow-add">Добавить</button>
+      <button class="csw-btn" data-act="allow-mine" id="csw-allow-mine" style="display:none"></button>
+    </div>
+    <div id="csw-allow"><div class="csw-empty">Загрузка…</div></div>
+  </div>
+
+  <div class="csw-pane" data-pane="hub">
+    <div class="csw-bar">
+      <div class="csw-seg" id="csw-hub-kind">
+        <button class="on" data-kind="collections">Коллекции</button>
+        <button data-kind="scenarios">Сценарии</button>
+        <button data-kind="parsers">Парсеры</button>
+        <button data-kind="appsec-rules">Правила AppSec</button>
+      </div>
+      <label class="csw-switch"><input type="checkbox" id="csw-hub-all"><span class="track"></span><span>показать доступные в хабе</span></label>
+      <input class="csw-input" id="csw-hub-q" placeholder="Фильтр" maxlength="64" style="width:160px">
+      <span class="grow"></span>
+      <button class="csw-btn" data-act="hub-upgrade">Обновить хаб</button>
+    </div>
+    <div id="csw-hub"><div class="csw-empty">Загрузка…</div></div>
+  </div>
+
+  <div class="csw-pane" data-pane="logs">
+    <div class="csw-bar">
+      <div class="csw-seg" id="csw-log-kind">
+        <button class="on" data-kind="crowdsec">CrowdSec</button>
+        <button data-kind="nginx">Баунсер в nginx</button>
+      </div>
+      <span class="csw-muted csw-mono" id="csw-log-path"></span>
+      <span class="grow"></span>
+      <button class="csw-btn" data-act="logs-reload">Обновить</button>
+    </div>
+    <pre class="csw-log" id="csw-log"></pre>
+  </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var $root = $('#csw');
+  var PLUGIN = 'crowdsec_waf';
+
+  // Окно постоянного размера: по 40px от краёв экрана, ширина до 1200px.
+  // layer после вставки сам центрирует окно и перетирает top, поэтому раскладку повторяем
+  // несколько раз в первую секунду. Постоянно не следим: окно должно перетаскиваться.
+  var MARGIN = 40, MAX_WIDTH = 1200, MIN_HEIGHT = 420;
+  function layout() {
+    var box = $root.closest('.layui-layer');
+    if (!box.length) return false;
+    var w = Math.min(MAX_WIDTH, window.innerWidth - 2 * MARGIN);
+    var titleH = box.find('.layui-layer-title').outerHeight() || 0;
+    var h = Math.max(MIN_HEIGHT, window.innerHeight - 2 * MARGIN - titleH);
+    box.css({ width: w + 'px', height: 'auto', left: Math.max(0, (window.innerWidth - w) / 2) + 'px', top: MARGIN + 'px' });
+    box.find('.layui-layer-content').css({ width: 'auto', height: 'auto', overflow: 'visible' });
+    $root.css('height', h + 'px');
+    return true;
+  }
+  layout();
+  [50, 150, 400, 1000].forEach(function (ms) { setTimeout(layout, ms); });
+  $(window).off('resize.csw').on('resize.csw', function () {
+    if (!alive()) { $(window).off('resize.csw'); return; }
+    layout();
+  });
+
+  var state = { status: null, job: null, offset: 0, timer: null, sites: null, decisions: null,
+                alerts: null, allow: null, hubKind: 'collections', hub: null, logKind: 'crowdsec' };
+
+  // ---------------------------------------------------------------- утилиты
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function alive() { return document.body.contains($root[0]); }
+
+  // action, name и s панель читает из запроса сама (/plugin?action=a&name=...&s=...):
+  // такое поле в POST перебивает её маршрут
+  var RESERVED = ['action', 'name', 's'];
+
+  function api(method, data, quiet) {
+    var clash = RESERVED.filter(function (k) { return data && k in data; });
+    if (clash.length) {
+      layer.msg(t('Ошибка плагина: поле {f} занято панелью', { f: clash.join(', ') }), { icon: 2 });
+      return Promise.reject(new Error('reserved field'));
+    }
+    return new Promise(function (resolve, reject) {
+      $.post('/plugin?action=a&name=' + PLUGIN + '&s=' + method, data || {}, function (res) {
+        if (typeof res === 'string') { try { res = JSON.parse(res); } catch (e) { } }
+        if (res && res.status) resolve(res);
+        else {
+          var msg = (res && res.msg) || t('Ошибка запроса');
+          if (!quiet) layer.msg(esc(msg), { icon: 2, time: 6000 });
+          reject(new Error(msg));
+        }
+      }).fail(function (xhr) {
+        if (!quiet) layer.msg(t('Панель не ответила ({code})', { code: xhr.status }), { icon: 2 });
+        reject(new Error('http ' + xhr.status));
+      });
+    });
+  }
+
+  function busy(promise, text) {
+    var idx = layer.msg(text || t('Выполняется…'), { icon: 16, time: 0, shade: 0.2 });
+    return promise.then(function (r) { layer.close(idx); return r; }, function (e) { layer.close(idx); throw e; });
+  }
+
+  function done(res) { if (res && res.msg) layer.msg(esc(res.msg), { icon: 1 }); return res; }
+
+  function parseTime(s) {
+    if (!s) return 0;
+    var ms = Date.parse(s);
+    return isNaN(ms) ? 0 : Math.floor(ms / 1000);
+  }
+
+  function fmtTime(ts) {
+    if (!ts) return '';
+    var d = new Date(ts * 1000);
+    function p(n) { return n < 10 ? '0' + n : n; }
+    return p(d.getDate()) + '.' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  function ago(ts) {
+    if (!ts) return t('никогда');
+    var s = Math.floor(Date.now() / 1000) - ts;
+    if (s < 90) return t('только что');
+    if (s < 3600) return t('{n} мин назад', { n: Math.round(s / 60) });
+    if (s < 86400 * 2) return t('{n} ч назад', { n: Math.round(s / 3600) });
+    return t('{n} дн назад', { n: Math.round(s / 86400) });
+  }
+
+  // '3h59m12.5s' -> '3 ч 59 мин'
+  function fmtDuration(s) {
+    if (!s) return '';
+    if (s.charAt(0) === '-') return t('истекла');
+    var h = 0, m = 0, mh = /(\d+)h/.exec(s), mm = /(\d+)m(?!s)/.exec(s);
+    if (mh) h = +mh[1];
+    if (mm) m = +mm[1];
+    if (h >= 48) return t('{n} дн', { n: Math.round(h / 24) });
+    if (h) return t('{h} ч {m} мин', { h: h, m: m });
+    if (m) return t('{n} мин', { n: m });
+    return t('меньше минуты');
+  }
+
+  function sw(id, checked, attrs, label) {
+    return '<label class="csw-switch"><input type="checkbox"' + (id ? ' id="' + id + '"' : '') + (checked ? ' checked' : '') +
+      ' ' + (attrs || '') + '><span class="track"></span>' + (label ? '<span>' + label + '</span>' : '') + '</label>';
+  }
+
+  // ---------------------------------------------------------------- перевод
+  // Исходный язык — русский: строки пишутся по-русски и оборачиваются в t().
+  // Если панель не на русском, t() берёт английский вариант из EN.
+  // tests/test_i18n.py проверяет, что у каждой строки из t('...') есть пара в EN.
+  var LANG = 'ru';
+
+  var EN = {
+    'Загрузка…': 'Loading…',
+    'Статус': 'Status',
+    'Сайты': 'Sites',
+    'Блокировки': 'Bans',
+    'Атаки': 'Attacks',
+    'Белый список': 'Allowlist',
+    'Сценарии': 'Scenarios',
+    'Журнал': 'Logs',
+    'Фильтр по имени или домену': 'Filter by name or domain',
+    'IP или подсеть': 'IP or subnet',
+    '1 час': '1 hour',
+    '4 часа': '4 hours',
+    'сутки': '1 day',
+    'неделя': '1 week',
+    'месяц': '1 month',
+    'год': '1 year',
+    'Причина (необязательно)': 'Reason (optional)',
+    'Заблокировать': 'Ban',
+    'Обновить': 'Refresh',
+    'Фильтр по IP, сценарию, стране': 'Filter by IP, scenario, country',
+    'все': 'all',
+    'по логам': 'from logs',
+    'ручные': 'manual',
+    'Адреса из белого списка CrowdSec не блокирует: ни по логам, ни по AppSec, ни ручным решением. Внесите сюда свой домашний IP, адреса мониторинга и своих серверов.':
+      'CrowdSec never blocks allowlisted addresses: not from logs, not by AppSec, not by a manual decision. Add your home IP, your monitoring and your own servers here.',
+    'Комментарий': 'Comment',
+    'Добавить': 'Add',
+    'Коллекции': 'Collections',
+    'Парсеры': 'Parsers',
+    'Правила AppSec': 'AppSec rules',
+    'показать доступные в хабе': 'show available in the hub',
+    'Фильтр': 'Filter',
+    'Обновить хаб': 'Update hub',
+    'Баунсер в nginx': 'nginx bouncer',
+    'Ошибка плагина: поле {f} занято панелью': 'Plugin error: the field {f} is reserved by the panel',
+    'Ошибка запроса': 'Request failed',
+    'Панель не ответила ({code})': 'The panel did not respond ({code})',
+    'Выполняется…': 'Working…',
+    'никогда': 'never',
+    'только что': 'just now',
+    '{n} мин назад': '{n} min ago',
+    '{n} ч назад': '{n} h ago',
+    '{n} дн назад': '{n} d ago',
+    'истекла': 'expired',
+    '{n} дн': '{n} d',
+    '{h} ч {m} мин': '{h} h {m} min',
+    '{n} мин': '{n} min',
+    'меньше минуты': 'under a minute',
+    'CrowdSec не установлен': 'CrowdSec is not installed',
+    'Идёт установка и настройка': 'Installation and setup in progress',
+    'CrowdSec {v} работает': 'CrowdSec {v} is running',
+    'CrowdSec {v}: служба {s}': 'CrowdSec {v}: service {s}',
+    'защищено сайтов: {n} из {total}': 'protected sites: {n} of {total}',
+    'баунсер не подключён к nginx': 'the bouncer is not connected to nginx',
+    'активных блокировок: {n}': 'active bans: {n}',
+    'CrowdSec': 'CrowdSec',
+    'не установлен': 'not installed',
+    'служба: {s}': 'service: {s}',
+    'нужна версия не ниже {v}': 'version {v} or newer is required',
+    'Local API: отвечает': 'Local API: responding',
+    'Local API: не отвечает': 'Local API: not responding',
+    'nginx': 'nginx',
+    'не найден': 'not found',
+    'Lua вшит': 'Lua built in',
+    'нет Lua': 'no Lua',
+    'Баунсер': 'Bouncer',
+    'подключён': 'connected',
+    'не подключён': 'not connected',
+    'опрос LAPI: {t}': 'LAPI poll: {t}',
+    'nginx не смог запустить баунсер': 'nginx could not start the bouncer',
+    'AppSec (WAF на запросах)': 'AppSec (request WAF)',
+    'Виртуальные патчи и общие правила': 'Virtual patching and generic rules',
+    'OWASP CRS (только сигналы, без блокировки)': 'OWASP CRS (signals only, no blocking)',
+    'слушает 127.0.0.1:7422': 'listening on 127.0.0.1:7422',
+    'не слушает': 'not listening',
+    'Сообщество (Central API)': 'Community (Central API)',
+    'проверить': 'check',
+    'Установить и настроить': 'Install and set up',
+    'Повторить настройку': 'Run setup again',
+    'Отключить от nginx': 'Disconnect from nginx',
+    'Плагин ставит CrowdSec из официального репозитория packagecloud.io (ключ сверяется по отпечатку), подключает логи сайтов aaPanel и Lua-баунсер в nginx. Сайты защищаются только после включения на вкладке «Сайты».':
+      'The plugin installs CrowdSec from the official packagecloud.io repository (the key is checked against its fingerprint), connects the aaPanel site logs and the Lua bouncer in nginx. Sites are protected only after you turn them on in the Sites tab.',
+    'В nginx нет модуля Lua, поэтому блокировать запросы плагин не может, CrowdSec только находит атаки. Добавьте модуль через компиляцию nginx в aaPanel, как описано в README плагина.':
+      'nginx has no Lua module, so the plugin cannot block requests and CrowdSec only detects attacks. Add the module by compiling nginx in aaPanel as described in the plugin README.',
+    'Настройка': 'Setup',
+    'Включение AppSec': 'Turning AppSec on',
+    'Задача': 'Job',
+    'выполняется': 'running',
+    'готово': 'done',
+    'ошибка': 'failed',
+    'прервана': 'interrupted',
+    'Сайт': 'Site',
+    'Домены': 'Domains',
+    'Защита': 'Protection',
+    'AppSec': 'AppSec',
+    'Сайтов не найдено': 'No sites found',
+    'Сначала подключите баунсер к nginx на вкладке «Статус»': 'Connect the bouncer to nginx on the Status tab first',
+    'AppSec выключен для всего сервера на вкладке «Статус»': 'AppSec is turned off for the whole server on the Status tab',
+    'защищено {n} из {total}': '{n} of {total} protected',
+    'Отключить баунсер от nginx? Все сайты останутся без проверки, настройки CrowdSec сохранятся.':
+      'Disconnect the bouncer from nginx? All sites will run without checks, the CrowdSec settings are kept.',
+    'Отключить': 'Disconnect',
+    'Отмена': 'Cancel',
+    'Блокировок нет': 'No bans',
+    'IP / подсеть': 'IP / subnet',
+    'Причина': 'Reason',
+    'Источник': 'Source',
+    'Тип': 'Type',
+    'Страна': 'Country',
+    'Осталось': 'Remaining',
+    'Создана': 'Created',
+    'Разблокировать': 'Unban',
+    'Блокировки сообщества: {n}. Это IP из общего блоклиста CrowdSec, их здесь не показываем, но баунсер их блокирует.':
+      'Community bans: {n}. These IPs come from the shared CrowdSec blocklist; they are not listed here, but the bouncer blocks them.',
+    'Разблокировать {ip}?': 'Unban {ip}?',
+    'Атак пока нет': 'No attacks yet',
+    'Время': 'Time',
+    'Сценарий': 'Scenario',
+    'Событий': 'Events',
+    'Решение': 'Decision',
+    'нет': 'none',
+    'В белый список': 'Allowlist',
+    'Атака #{id}': 'Attack #{id}',
+    'IP': 'IP',
+    'Провайдер': 'Network',
+    'Сообщение': 'Message',
+    'События': 'Events',
+    'Подробностей нет': 'No details',
+    'Белый список пуст': 'The allowlist is empty',
+    'Добавлен': 'Added',
+    'Убрать': 'Remove',
+    'Мой IP: {ip}': 'My IP: {ip}',
+    'Мой IP': 'My IP',
+    'Убрать {ip} из белого списка?': 'Remove {ip} from the allowlist?',
+    'Имя': 'Name',
+    'Версия': 'Version',
+    'Описание': 'Description',
+    'Состояние': 'State',
+    'Установить': 'Install',
+    'Удалить': 'Remove',
+    'Ничего не найдено': 'Nothing found',
+    'установлено': 'installed',
+    'есть обновление': 'update available',
+    'изменено вручную': 'modified locally',
+    'Удалить {item}? Сценарии и парсеры из него перестанут работать.': 'Remove {item}? Its scenarios and parsers will stop working.',
+    'Удаление': 'Removal',
+    'Журнал пуст': 'The log is empty',
+    'показано {n} из {total}': 'showing {n} of {total}',
+    'Ручная блокировка': 'Manual ban',
+    'Заблокировать {ip}?': 'Ban {ip}?',
+    'Укажите IP-адрес или подсеть': 'Enter an IP address or a subnet',
+    'Вкл. AppSec': 'Turn AppSec on',
+    'Выкл. AppSec': 'Turn AppSec off',
+    'Перезапуск CrowdSec займёт несколько секунд. Продолжить?': 'Restarting CrowdSec takes a few seconds. Continue?',
+    'Продолжить': 'Continue',
+  };
+
+  function t(s, vars) {
+    var out = LANG === 'ru' ? s : (EN.hasOwnProperty(s) ? EN[s] : s);
+    if (vars) out = out.replace(/\{(\w+)\}/g, function (m, k) { return vars.hasOwnProperty(k) ? vars[k] : m; });
+    return out;
+  }
+
+  // Статическая разметка написана по-русски: переводим текст и атрибуты один раз при старте
+  function translateStatic(root) {
+    if (LANG === 'ru') return;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    var node;
+    while ((node = walker.nextNode())) {
+      var raw = node.nodeValue, key = raw.trim();
+      if (key && EN.hasOwnProperty(key)) node.nodeValue = raw.replace(key, EN[key]);
+    }
+    $(root).find('[placeholder],[title]').each(function () {
+      var el = this;
+      ['placeholder', 'title'].forEach(function (a) {
+        var v = el.getAttribute(a);
+        if (v && EN.hasOwnProperty(v)) el.setAttribute(a, EN[v]);
+      });
+    });
+  }
+
+  function showTab(name) {
+    $root.find('.csw-tab').removeClass('on').filter('[data-tab="' + name + '"]').addClass('on');
+    $root.find('.csw-pane').removeClass('on').filter('[data-pane="' + name + '"]').addClass('on');
+    if (name === 'sites') loadSites();
+    if (name === 'decisions') loadDecisions();
+    if (name === 'alerts') loadAlerts();
+    if (name === 'allow') loadAllow();
+    if (name === 'hub') loadHub();
+    if (name === 'logs') loadLogs();
+    if (name === 'status') loadStatus();
+  }
+
+  // ---------------------------------------------------------------- статус
+
+  var JOB_TITLES = { setup: 'Настройка', appsec: 'Включение AppSec' };
+  var JOB_STATES = { running: 'выполняется', done: 'готово', failed: 'ошибка', lost: 'прервана' };
+
+  function loadStatus() {
+    return api('get_status', {}, true).then(function (res) {
+      state.status = res.data;
+      renderStatus();
+      var job = res.data.job;
+      if (job && (job.status === 'running' || !state.job)) watchJob(job.id);
+      return res.data;
+    }, function () {});
+  }
+
+  function renderStatusBar(d) {
+    var parts = [], dot = 'ok';
+    var running = d.job && d.job.status === 'running';
+    if (running) { parts.push(t('Идёт установка и настройка')); dot = 'warn'; }
+    else if (!d.installed) { parts.push(t('CrowdSec не установлен')); dot = 'bad'; }
+    else if (d.service !== 'active') { parts.push(t('CrowdSec {v}: служба {s}', { v: d.version, s: d.service })); dot = 'bad'; }
+    else parts.push(t('CrowdSec {v} работает', { v: d.version }));
+    if (d.installed) {
+      if (d.connected) parts.push(t('защищено сайтов: {n} из {total}', { n: d.sites_protected, total: d.sites_total }));
+      else { parts.push(t('баунсер не подключён к nginx')); if (dot === 'ok') dot = 'warn'; }
+      var local = 0, counts = d.decision_counts || {};
+      Object.keys(counts).forEach(function (k) { if (k !== 'CAPI' && k !== 'lists') local += counts[k]; });
+      parts.push(t('активных блокировок: {n}', { n: local }));
+      $('#csw-dec-cnt').text(local).toggle(local > 0);
+    }
+    $('#csw-status').html('<span class="csw-dot ' + (dot === 'ok' ? '' : dot) + '"></span>' +
+      parts.map(esc).join(' · ') + '<span class="grow"></span>');
+  }
+
+  function tag(ok, text) { return '<span class="csw-tag ' + (ok === true ? 'ok' : ok === false ? 'bad' : 'muted') + '">' + esc(text) + '</span>'; }
+
+  function renderStatus() {
+    var d = state.status;
+    renderStatusBar(d);
+    var running = d.job && d.job.status === 'running';
+    var html = '';
+    if (!d.installed || !d.connected) {
+      html += '<div class="csw-note">' + esc(t('Плагин ставит CrowdSec из официального репозитория packagecloud.io (ключ сверяется по отпечатку), подключает логи сайтов aaPanel и Lua-баунсер в nginx. Сайты защищаются только после включения на вкладке «Сайты».')) + '</div>';
+    }
+    if (d.nginx && d.nginx.nginx && !d.nginx.lua) {
+      html += '<div class="csw-note warn">' + esc(t('В nginx нет модуля Lua, поэтому блокировать запросы плагин не может, CrowdSec только находит атаки. Добавьте модуль через компиляцию nginx в aaPanel, как описано в README плагина.')) + '</div>';
+    }
+    html += '<div class="csw-cards">';
+    // CrowdSec
+    html += '<div class="csw-card"><h4>' + esc(t('CrowdSec')) + (d.installed ? tag(d.service === 'active', d.version || '?') : tag(false, t('не установлен'))) + '</h4>';
+    if (d.installed) {
+      html += '<div class="line">' + esc(t('служба: {s}', { s: d.service })) + '</div>';
+      if (!d.version_ok) html += '<div class="line">' + esc(t('нужна версия не ниже {v}', { v: d.min_version })) + '</div>';
+      if (d.service === 'active') html += '<div class="line">' + esc(d.lapi ? t('Local API: отвечает') : t('Local API: не отвечает')) + '</div>';
+    }
+    html += '</div>';
+    // nginx
+    var ng = d.nginx || {};
+    html += '<div class="csw-card"><h4>' + esc(t('nginx')) + (ng.nginx ? tag(true, ng.version) + tag(ng.lua, ng.lua ? t('Lua вшит') : t('нет Lua')) : tag(false, t('не найден'))) + '</h4></div>';
+    // баунсер
+    var b = d.bouncer, init = d.init_state;
+    html += '<div class="csw-card"><h4>' + esc(t('Баунсер')) + tag(d.connected && (!init || init.ok), d.connected ? t('подключён') : t('не подключён')) + '</h4>';
+    if (b) html += '<div class="line">' + esc(t('опрос LAPI: {t}', { t: ago(parseTime(b.last_pull)) })) + '</div>';
+    if (d.connected && init && !init.ok) html += '<div class="line" style="color:var(--a-danger)">' + esc(t('nginx не смог запустить баунсер')) + ': <span class="csw-mono">' + esc(init.text) + '</span></div>';
+    html += '</div>';
+    // AppSec
+    var st = d.settings || {};
+    html += '<div class="csw-card"><h4>' + esc(t('AppSec (WAF на запросах)')) + (st.appsec ? tag(d.appsec_listen === true, d.appsec_listen ? t('слушает 127.0.0.1:7422') : t('не слушает')) : '') + '</h4>';
+    html += '<div>' + sw('csw-appsec', st.appsec, running || !d.installed ? 'disabled' : '', esc(t('Виртуальные патчи и общие правила'))) + '</div>';
+    html += '<div style="margin-top:4px">' + sw('csw-crs', st.crs, running || !d.installed || !st.appsec ? 'disabled' : '', esc(t('OWASP CRS (только сигналы, без блокировки)'))) + '</div>';
+    html += '</div>';
+    // CAPI
+    html += '<div class="csw-card"><h4>' + esc(t('Сообщество (Central API)')) + '<span id="csw-capi"></span></h4>' +
+      (d.installed && d.service === 'active' ? '<button class="csw-btn sm" data-act="capi">' + esc(t('проверить')) + '</button>' : '') + '</div>';
+    html += '</div>';
+    html += '<div class="csw-bar" style="margin-top:12px">' +
+      '<button class="csw-btn main" data-act="setup"' + (running ? ' disabled' : '') + '>' + esc(d.installed && d.connected ? t('Повторить настройку') : t('Установить и настроить')) + '</button>' +
+      (d.connected ? '<button class="csw-btn danger" data-act="disconnect"' + (running ? ' disabled' : '') + '>' + esc(t('Отключить от nginx')) + '</button>' : '') +
+      '</div>';
+    $('#csw-overview').html(html);
+  }
+
+  function watchJob(id) {
+    if (state.job !== id) { state.job = id; state.offset = 0; $('#csw-job-log').text(''); }
+    $('#csw-job-box').show();
+    clearTimeout(state.timer);
+    pollJob();
+  }
+
+  function pollJob() {
+    if (!alive()) return;
+    api('job_log', { id: state.job, offset: state.offset }, true).then(function (res) {
+      var d = res.data, $log = $('#csw-job-log'), el = $log[0];
+      var atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+      if (d.text) $log.append(document.createTextNode(d.text));
+      if (atBottom) el.scrollTop = el.scrollHeight;
+      state.offset = d.offset;
+      $('#csw-job-title').text(t('Задача') + ': ' + t(JOB_TITLES[d.job.kind] || d.job.kind) + ' · ' + fmtTime(d.job.started));
+      var s = d.job.status;
+      $('#csw-job-state').html(tag(s === 'done' ? true : s === 'running' ? null : false, t(JOB_STATES[s] || s)));
+      if (s === 'running') state.timer = setTimeout(pollJob, 1500);
+      else if (state.status && state.status.job && state.status.job.status === 'running') loadStatus();
+    }, function () {});
+  }
+
+  function startJob(method, data) {
+    return api(method, data).then(function (res) {
+      watchJob(res.data.id);
+      showTab('status');
+      setTimeout(loadStatus, 800);
+    });
+  }
+
+  // ---------------------------------------------------------------- сайты
+
+  function loadSites() {
+    return api('sites_list').then(function (res) { state.sites = res.data; renderSites(); }, function () {});
+  }
+
+  function renderSites() {
+    var d = state.sites;
+    if (!d) return;
+    var q = ($('#csw-site-q').val() || '').toLowerCase().trim();
+    var list = d.sites.filter(function (s) {
+      return !q || s.site.toLowerCase().indexOf(q) !== -1 || s.domains.join(' ').toLowerCase().indexOf(q) !== -1;
+    });
+    var prot = d.sites.filter(function (s) { return s.protected; }).length;
+    $('#csw-sites-sum').text(t('защищено {n} из {total}', { n: prot, total: d.sites.length }));
+    var html = '';
+    if (!d.connected) html += '<div class="csw-note warn">' + esc(t('Сначала подключите баунсер к nginx на вкладке «Статус»')) + '</div>';
+    if (!list.length) { $('#csw-sites').html(html + '<div class="csw-empty">' + esc(t('Сайтов не найдено')) + '</div>'); return; }
+    html += '<div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('Сайт')) + '</th><th>' + esc(t('Домены')) +
+      '</th><th>' + esc(t('Защита')) + '</th><th>' + esc(t('AppSec')) + '</th></tr></thead><tbody>';
+    list.forEach(function (s) {
+      var appsecTitle = !d.appsec ? ' title="' + esc(t('AppSec выключен для всего сервера на вкладке «Статус»')) + '"' : '';
+      html += '<tr><td><strong>' + esc(s.site) + '</strong></td><td class="csw-muted">' + esc(s.domains.slice(0, 4).join(', ')) +
+        (s.domains.length > 4 ? ' …' : '') + '</td><td>' +
+        sw('', s.protected, 'data-site-protect="' + esc(s.site) + '"' + (d.connected ? '' : ' disabled')) + '</td><td' + appsecTitle + '>' +
+        sw('', s.protected && s.appsec && d.appsec, 'data-site-appsec="' + esc(s.site) + '"' + (s.protected && d.appsec ? '' : ' disabled')) + '</td></tr>';
+    });
+    $('#csw-sites').html(html + '</tbody></table></div>');
+  }
+
+  function setSite(site, protect, appsec) {
+    busy(api('site_set', { site: site, protect: protect ? 1 : 0, appsec: appsec ? 1 : 0 })).then(done)
+      .then(loadSites, loadSites).then(function () { loadStatus(); });
+  }
+
+  // ---------------------------------------------------------------- блокировки
+
+  function loadDecisions() {
+    var counts = (state.status && state.status.decision_counts) || {};
+    var community = (counts.CAPI || 0) + (counts.lists || 0);
+    $('#csw-capi-note').html(community ? '<div class="csw-note">' + esc(t('Блокировки сообщества: {n}. Это IP из общего блоклиста CrowdSec, их здесь не показываем, но баунсер их блокирует.', { n: community })) + '</div>' : '');
+    return api('decisions_list').then(function (res) { state.decisions = res.data || []; renderDecisions(); }, function () {});
+  }
+
+  function renderDecisions() {
+    var list = state.decisions || [];
+    $('#csw-dec-cnt').text(list.length).toggle(list.length > 0);
+    if (!list.length) { $('#csw-decisions').html('<div class="csw-empty">' + esc(t('Блокировок нет')) + '</div>'); return; }
+    var html = '<div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('IP / подсеть')) + '</th><th>' + esc(t('Причина')) +
+      '</th><th>' + esc(t('Источник')) + '</th><th>' + esc(t('Тип')) + '</th><th>' + esc(t('Страна')) + '</th><th>' + esc(t('Осталось')) +
+      '</th><th>' + esc(t('Создана')) + '</th><th></th></tr></thead><tbody>';
+    list.forEach(function (d) {
+      html += '<tr><td class="mono">' + esc(d.value) + '</td><td>' + esc(d.scenario) + '</td><td>' + esc(d.origin) + '</td><td>' + esc(d.type) +
+        '</td><td>' + esc(d.country) + '</td><td>' + esc(fmtDuration(d.duration)) + '</td><td class="csw-muted">' + esc(fmtTime(parseTime(d.created_at))) +
+        '</td><td class="act"><button class="csw-btn sm" data-act="unban" data-id="' + esc(d.id) + '" data-ip="' + esc(d.value) + '">' + esc(t('Разблокировать')) + '</button></td></tr>';
+    });
+    $('#csw-decisions').html(html + '</tbody></table></div>');
+  }
+
+  function ban(ip, duration, reason) {
+    return busy(api('decision_add', { ip: ip, duration: duration, reason: reason || '' })).then(done).then(function () {
+      loadDecisions();
+      loadStatus();
+    });
+  }
+
+  // ---------------------------------------------------------------- атаки
+
+  function loadAlerts() {
+    return api('alerts_list', { limit: 300 }).then(function (res) { state.alerts = res.data || []; renderAlerts(); }, function () {});
+  }
+
+  function alertKind(a) {
+    if (a.kind === 'waf') return 'waf';
+    if (a.kind === 'cscli') return 'manual';
+    return 'logs';
+  }
+
+  function renderAlerts() {
+    var list = state.alerts || [];
+    var q = ($('#csw-alert-q').val() || '').toLowerCase().trim(), kind = $('#csw-alert-kind').val();
+    list = list.filter(function (a) {
+      if (kind !== 'all' && alertKind(a) !== kind) return false;
+      return !q || [a.ip, a.scenario, a.country, a.as_name].join(' ').toLowerCase().indexOf(q) !== -1;
+    });
+    if (!list.length) { $('#csw-alerts').html('<div class="csw-empty">' + esc(t('Атак пока нет')) + '</div>'); return; }
+    var html = '<div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('Время')) + '</th><th>' + esc(t('IP')) + '</th><th>' + esc(t('Страна')) +
+      '</th><th>' + esc(t('Сценарий')) + '</th><th>' + esc(t('Событий')) + '</th><th>' + esc(t('Решение')) + '</th><th></th></tr></thead><tbody>';
+    list.forEach(function (a) {
+      var k = alertKind(a);
+      html += '<tr class="click" data-alert="' + esc(a.id) + '"><td class="csw-muted">' + esc(fmtTime(parseTime(a.created_at))) + '</td><td class="mono">' + esc(a.ip || a.range) +
+        '</td><td>' + esc(a.country) + (a.as_name ? ' <span class="csw-muted">' + esc(a.as_name) + '</span>' : '') + '</td><td>' + esc(a.scenario) +
+        (k === 'waf' ? tag(null, 'WAF') : '') + '</td><td>' + esc(a.events) + '</td><td>' + esc(a.decision_type || t('нет')) +
+        '</td><td class="act">' + (a.ip ? '<button class="csw-btn sm" data-act="alert-ban" data-ip="' + esc(a.ip) + '">' + esc(t('Заблокировать')) + '</button>' +
+        '<button class="csw-btn sm" data-act="alert-allow" data-ip="' + esc(a.ip) + '">' + esc(t('В белый список')) + '</button>' : '') + '</td></tr>';
+    });
+    $('#csw-alerts').html(html + '</tbody></table></div>');
+  }
+
+  function showAlert(id) {
+    busy(api('alert_info', { id: id })).then(function (res) {
+      var a = res.data;
+      var html = '<div class="csw csw-dlg" style="min-height:0"><div class="csw-kv">' +
+        '<span class="k">' + esc(t('IP')) + '</span><span class="csw-mono">' + esc(a.ip || a.range) + '</span>' +
+        '<span class="k">' + esc(t('Страна')) + '</span><span>' + esc(a.country) + '</span>' +
+        '<span class="k">' + esc(t('Провайдер')) + '</span><span>' + esc(a.as_name) + '</span>' +
+        '<span class="k">' + esc(t('Сценарий')) + '</span><span>' + esc(a.scenario) + '</span>' +
+        '<span class="k">' + esc(t('Сообщение')) + '</span><span>' + esc(a.message) + '</span>' +
+        '<span class="k">' + esc(t('Время')) + '</span><span>' + esc(fmtTime(parseTime(a.created_at))) + '</span></div>';
+      var ev = a.events_list || [];
+      html += '<h4 style="margin:14px 0 6px">' + esc(t('События')) + '</h4>';
+      if (!ev.length) html += '<div class="csw-muted">' + esc(t('Подробностей нет')) + '</div>';
+      else {
+        html += '<div class="csw-scroll"><table class="csw-table"><tbody>';
+        ev.forEach(function (e) {
+          var bits = [];
+          ['target_fqdn', 'http_verb', 'http_path', 'http_status', 'rule_name', 'matched_zones', 'http_user_agent', 'service', 'user'].forEach(function (k) {
+            if (e[k]) bits.push('<span class="csw-muted">' + esc(k) + ':</span> ' + esc(e[k]));
+          });
+          html += '<tr><td class="csw-muted" style="white-space:nowrap">' + esc(fmtTime(parseTime(e.time))) + '</td><td class="mono">' + bits.join('<br>') + '</td></tr>';
+        });
+        html += '</tbody></table></div>';
+      }
+      layer.open({ type: 1, title: t('Атака #{id}', { id: a.id }), area: ['760px', 'auto'], maxHeight: window.innerHeight - 120,
+        shadeClose: true, content: html + '</div>' });
+    }, function () {});
+  }
+
+  // ---------------------------------------------------------------- белый список
+
+  function loadAllow() {
+    return api('allow_list').then(function (res) { state.allow = res.data; renderAllow(); }, function () {});
+  }
+
+  function renderAllow() {
+    var d = state.allow;
+    if (d.my_ip) $('#csw-allow-mine').text(t('Мой IP: {ip}', { ip: d.my_ip })).data('ip', d.my_ip).show();
+    if (!d.items.length) { $('#csw-allow').html('<div class="csw-empty">' + esc(t('Белый список пуст')) + '</div>'); return; }
+    var html = '<div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('IP / подсеть')) + '</th><th>' + esc(t('Комментарий')) +
+      '</th><th>' + esc(t('Добавлен')) + '</th><th></th></tr></thead><tbody>';
+    d.items.forEach(function (i) {
+      html += '<tr><td class="mono">' + esc(i.value) + (i.value === d.my_ip ? tag(true, t('Мой IP')) : '') + '</td><td>' + esc(i.comment) + '</td><td class="csw-muted">' +
+        esc(fmtTime(parseTime(i.created_at))) + '</td><td class="act"><button class="csw-btn sm danger" data-act="allow-remove" data-ip="' + esc(i.value) + '">' +
+        esc(t('Убрать')) + '</button></td></tr>';
+    });
+    $('#csw-allow').html(html + '</tbody></table></div>');
+  }
+
+  function allowAdd(ip, comment) {
+    return busy(api('allow_add', { ip: ip, comment: comment || '' })).then(done).then(loadAllow);
+  }
+
+  // ---------------------------------------------------------------- хаб
+
+  function loadHub() {
+    $('#csw-hub').html('<div class="csw-empty">' + esc(t('Загрузка…')) + '</div>');
+    var all = $('#csw-hub-all').prop('checked');
+    return api('hub_list', { kind: state.hubKind, all: all ? 1 : 0 }).then(function (res) { state.hub = res.data || []; renderHub(); }, function () {});
+  }
+
+  function hubState(s) {
+    s = s || '';
+    if (s.indexOf('tainted') !== -1) return tag(null, t('изменено вручную'));
+    if (s.indexOf('update-available') !== -1 && s.indexOf('enabled') !== -1) return tag(null, t('есть обновление'));
+    if (s.indexOf('enabled') !== -1) return tag(true, t('установлено'));
+    return '';
+  }
+
+  function renderHub() {
+    var q = ($('#csw-hub-q').val() || '').toLowerCase().trim();
+    var list = (state.hub || []).filter(function (i) { return !q || (i.name + ' ' + i.description).toLowerCase().indexOf(q) !== -1; });
+    var total = list.length, LIMIT = 400;
+    if (!list.length) { $('#csw-hub').html('<div class="csw-empty">' + esc(t('Ничего не найдено')) + '</div>'); return; }
+    var html = '<div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('Имя')) + '</th><th>' + esc(t('Версия')) + '</th><th>' +
+      esc(t('Описание')) + '</th><th>' + esc(t('Состояние')) + '</th><th></th></tr></thead><tbody>';
+    list.slice(0, LIMIT).forEach(function (i) {
+      var installed = (i.status || '').indexOf('enabled') !== -1;
+      html += '<tr><td class="mono">' + esc(i.name) + '</td><td class="csw-muted">' + esc(i.version) + '</td><td>' + esc(i.description) + '</td><td>' + hubState(i.status) +
+        '</td><td class="act">' + (installed
+          ? '<button class="csw-btn sm danger" data-act="hub-remove" data-item="' + esc(i.name) + '">' + esc(t('Удалить')) + '</button>'
+          : '<button class="csw-btn sm" data-act="hub-install" data-item="' + esc(i.name) + '">' + esc(t('Установить')) + '</button>') + '</td></tr>';
+    });
+    html += '</tbody></table></div>';
+    if (total > LIMIT) html += '<div class="csw-muted" style="margin-top:6px">' + esc(t('показано {n} из {total}', { n: LIMIT, total: total })) + '</div>';
+    $('#csw-hub').html(html);
+  }
+
+  // ---------------------------------------------------------------- журнал
+
+  function loadLogs() {
+    return api('get_logs', { kind: state.logKind }).then(function (res) {
+      $('#csw-log-path').text(res.data.path);
+      var el = $('#csw-log').text(res.data.text || t('Журнал пуст'))[0];
+      el.scrollTop = el.scrollHeight;
+    }, function () {});
+  }
+
+  // ---------------------------------------------------------------- события
+
+  $root.on('click', '.csw-tab', function () { showTab($(this).data('tab')); });
+
+  $root.on('input', '#csw-site-q', renderSites);
+  $root.on('input', '#csw-alert-q', renderAlerts);
+  $root.on('change', '#csw-alert-kind', renderAlerts);
+  $root.on('input', '#csw-hub-q', renderHub);
+  $root.on('change', '#csw-hub-all', loadHub);
+
+  $root.on('click', '#csw-hub-kind button', function () {
+    $(this).addClass('on').siblings().removeClass('on');
+    state.hubKind = $(this).data('kind');
+    loadHub();
+  });
+  $root.on('click', '#csw-log-kind button', function () {
+    $(this).addClass('on').siblings().removeClass('on');
+    state.logKind = $(this).data('kind');
+    loadLogs();
+  });
+
+  $root.on('change', '[data-site-protect]', function () {
+    var site = $(this).attr('data-site-protect');
+    setSite(site, this.checked, true);
+  });
+  $root.on('change', '[data-site-appsec]', function () {
+    setSite($(this).attr('data-site-appsec'), true, this.checked);
+  });
+
+  $root.on('change', '#csw-appsec, #csw-crs', function () {
+    var appsec = $('#csw-appsec').prop('checked'), crs = $('#csw-crs').prop('checked') && appsec;
+    layer.confirm(t('Перезапуск CrowdSec займёт несколько секунд. Продолжить?'),
+      { title: appsec ? t('Вкл. AppSec') : t('Выкл. AppSec'), btn: [t('Продолжить'), t('Отмена')], closeBtn: 2 },
+      function (idx) { layer.close(idx); startJob('appsec_set', { appsec: appsec ? 1 : 0, crs: crs ? 1 : 0 }); },
+      function () { renderStatus(); });
+  });
+
+  $root.on('click', 'tr[data-alert]', function (e) {
+    if ($(e.target).closest('button').length) return;
+    showAlert($(this).data('alert'));
+  });
+
+  $root.on('keydown', '#csw-ban-ip, #csw-ban-reason', function (e) { if (e.key === 'Enter') $root.find('[data-act="ban"]').click(); });
+  $root.on('keydown', '#csw-allow-ip, #csw-allow-comment', function (e) { if (e.key === 'Enter') $root.find('[data-act="allow-add"]').click(); });
+
+  $root.on('click', '[data-act]', function () {
+    var $b = $(this);
+    switch ($b.data('act')) {
+      case 'setup': startJob('setup_start'); break;
+      case 'disconnect':
+        layer.confirm(t('Отключить баунсер от nginx? Все сайты останутся без проверки, настройки CrowdSec сохранятся.'),
+          { title: t('Отключить от nginx'), btn: [t('Отключить'), t('Отмена')], closeBtn: 2 }, function (idx) {
+            layer.close(idx);
+            busy(api('disconnect')).then(done).then(loadStatus);
+          });
+        break;
+      case 'capi':
+        $('#csw-capi').html(tag(null, '…'));
+        api('capi_status', {}, true).then(function (res) {
+          var c = res.data;
+          $('#csw-capi').html(tag(c.ok, c.ok ? t('подключён') : t('не подключён')));
+        }, function () { $('#csw-capi').html(tag(false, t('ошибка'))); });
+        break;
+      case 'ban':
+        var ip = $('#csw-ban-ip').val().trim();
+        if (!ip) { layer.msg(t('Укажите IP-адрес или подсеть'), { icon: 2 }); return; }
+        ban(ip, $('#csw-ban-dur').val(), $('#csw-ban-reason').val().trim()).then(function () {
+          $('#csw-ban-ip').val(''); $('#csw-ban-reason').val('');
+        }, function () {});
+        break;
+      case 'decisions-reload': loadStatus(); loadDecisions(); break;
+      case 'unban':
+        layer.confirm(t('Разблокировать {ip}?', { ip: esc($b.data('ip')) }), { title: t('Разблокировать'), btn: [t('Разблокировать'), t('Отмена')], closeBtn: 2 }, function (idx) {
+          layer.close(idx);
+          busy(api('decision_delete', { id: $b.data('id') })).then(done).then(function () { loadDecisions(); loadStatus(); }, function () {});
+        });
+        break;
+      case 'alerts-reload': loadAlerts(); break;
+      case 'alert-ban':
+        var aip = String($b.data('ip'));
+        layer.confirm(t('Заблокировать {ip}?', { ip: esc(aip) }), { title: t('Ручная блокировка'), btn: [t('Заблокировать'), t('Отмена')], closeBtn: 2 }, function (idx) {
+          layer.close(idx);
+          ban(aip, '24h', 'manual ban from aaPanel').catch(function () {});
+        });
+        break;
+      case 'alert-allow': allowAdd(String($b.data('ip')), '').catch(function () {}); break;
+      case 'allow-add':
+        var wip = $('#csw-allow-ip').val().trim();
+        if (!wip) { layer.msg(t('Укажите IP-адрес или подсеть'), { icon: 2 }); return; }
+        allowAdd(wip, $('#csw-allow-comment').val().trim()).then(function () {
+          $('#csw-allow-ip').val(''); $('#csw-allow-comment').val('');
+        }, function () {});
+        break;
+      case 'allow-mine': allowAdd(String($b.data('ip')), t('Мой IP')).catch(function () {}); break;
+      case 'allow-remove':
+        var rip = String($b.data('ip'));
+        layer.confirm(t('Убрать {ip} из белого списка?', { ip: esc(rip) }), { title: t('Белый список'), btn: [t('Убрать'), t('Отмена')], closeBtn: 2 }, function (idx) {
+          layer.close(idx);
+          busy(api('allow_remove', { ip: rip })).then(done).then(loadAllow, function () {});
+        });
+        break;
+      case 'hub-install':
+        busy(api('hub_install', { kind: state.hubKind, item: $b.data('item') })).then(done).then(loadHub, function () {});
+        break;
+      case 'hub-remove':
+        var item = String($b.data('item'));
+        layer.confirm(t('Удалить {item}? Сценарии и парсеры из него перестанут работать.', { item: esc(item) }), { title: t('Удаление'), btn: [t('Удалить'), t('Отмена')], closeBtn: 2 }, function (idx) {
+          layer.close(idx);
+          busy(api('hub_remove', { kind: state.hubKind, item: item })).then(done).then(loadHub, function () {});
+        });
+        break;
+      case 'hub-upgrade': busy(api('hub_upgrade')).then(done).then(loadHub, function () {}); break;
+      case 'logs-reload': loadLogs(); break;
+    }
+  });
+
+  // Язык приходит со статусом: пока он неизвестен, ничего не рисуем, иначе первый экран
+  // успел бы отрисоваться по-русски у пользователя с английской панелью
+  api('get_status', {}, true).then(function (res) {
+    LANG = res.data.lang || 'ru';
+    translateStatic($root[0]);
+    state.status = res.data;
+    renderStatus();
+    if (res.data.job) watchJob(res.data.job.id);
+  }, function () {
+    $('#csw-status').text(t('Ошибка запроса'));
+  });
+})();
+</script>

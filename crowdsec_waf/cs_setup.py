@@ -241,6 +241,8 @@ def setup():
     ensure_collections(BASE_COLLECTIONS)
     ensure_file(ACQUIS_FILE, ACQUIS_TEXT)
     core.ensure_allowlist()
+    for addr in core.allow_own_addresses():
+        say(_('Адрес сервера %s добавлен в белый список', addr))
     configure_appsec(settings)
     say(_('Перезапускаю CrowdSec с новыми настройками'))
     sh(['systemctl', 'restart', 'crowdsec'], 180)

@@ -22,14 +22,14 @@ from cs_i18n import _
 NGINX_BIN = '/www/server/nginx/sbin/nginx'
 NGINX_CONF = '/www/server/nginx/conf/nginx.conf'
 VHOST_DIR = '/www/server/panel/vhost/nginx'
-EXT_DIR = os.path.join(VHOST_DIR, 'extension')
-HTTP_CONF = os.path.join(VHOST_DIR, '0.crowdsec_waf.conf')
+EXT_DIR = VHOST_DIR + '/extension'
+HTTP_CONF = VHOST_DIR + '/0.crowdsec_waf.conf'
 SITE_CONF = 'crowdsec_waf.conf'
 LUA_HOME = '/usr/local/lib/aapanel-crowdsec'
 BOUNCER_CONF = '/etc/crowdsec/bouncers/aapanel-nginx.conf'
 BOUNCER_NAME = 'aapanel-nginx'
 BACKUP_DIR = os.path.join(core.DATA_DIR, 'nginx-backup')
-INIT_STATE = os.path.join(LUA_HOME, 'init-state')
+INIT_STATE = LUA_HOME + '/init-state'
 APPSEC_URL = 'http://127.0.0.1:7422'
 MARK = '# Managed by the aaPanel CrowdSec WAF plugin. Changes here will be overwritten.'
 
@@ -204,7 +204,7 @@ def bouncer_conf():
 def site_conf_path(site):
     if not SITE_RE.match(site or '') or site in ('.', '..'):
         raise NginxError(_('Неверное имя сайта: %s', site))
-    return os.path.join(EXT_DIR, site, SITE_CONF)
+    return '%s/%s/%s' % (EXT_DIR, site, SITE_CONF)
 
 
 def parse_vhost(text):
@@ -227,7 +227,7 @@ def list_sites():
         info = parse_vhost(core.read(path))
         if not info or info['site'] in sites:
             continue
-        conf = os.path.join(EXT_DIR, info['site'], SITE_CONF)
+        conf = '%s/%s/%s' % (EXT_DIR, info['site'], SITE_CONF)
         text = core.read(conf) if os.path.exists(conf) else None
         info['vhost'] = os.path.basename(path)
         info['protected'] = text is not None
@@ -258,7 +258,7 @@ def apply(changes, reload=True):
     for path in changes:
         saved[path] = core.read(path) if os.path.exists(path) else None
         if saved[path] is not None:
-            backup = os.path.join(BACKUP_DIR, '%s-%s' % (stamp, path.replace('/', '_')))
+            backup = os.path.join(BACKUP_DIR, '%s-%s' % (stamp, re.sub(r'[^A-Za-z0-9_.-]', '_', path)))
             shutil.copy2(path, backup)
     try:
         for path, text in changes.items():

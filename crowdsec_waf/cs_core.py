@@ -298,6 +298,35 @@ def ensure_allowlist():
         cscli(['allowlists', 'create', ALLOWLIST, '-d', 'aaPanel CrowdSec WAF'])
 
 
+def public_addresses(ip_output):
+    """Публичные адреса из `ip -o addr show scope global`: сервер ходит на свои сайты с них
+    (мониторинг, cron, вебхуки), банить их нельзя. Частные сети CrowdSec и так не трогает."""
+    out = []
+    for line in ip_output.splitlines():
+        parts = line.split()
+        if 'inet' not in parts and 'inet6' not in parts:
+            continue
+        i = parts.index('inet') if 'inet' in parts else parts.index('inet6')
+        try:
+            addr = ipaddress.ip_interface(parts[i + 1]).ip
+        except (IndexError, ValueError):
+            continue
+        if addr.is_global and str(addr) not in out:
+            out.append(str(addr))
+    return out
+
+
+def allow_own_addresses():
+    __, out, __ = run(['ip', '-o', 'addr', 'show', 'scope', 'global'], timeout=10)
+    have = {i['value'] for i in allowlist_items() or []}
+    added = []
+    for addr in public_addresses(out):
+        if addr not in have:
+            cscli(['allowlists', 'add', ALLOWLIST, addr, '-d', 'this server'])
+            added.append(addr)
+    return added
+
+
 # ---------------------------------------------------------------- хаб
 
 def check_hub_item(kind, name):
