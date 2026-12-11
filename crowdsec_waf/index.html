@@ -109,6 +109,12 @@
 .csw-steps{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .csw-steps .csw-input{width:80px}
 .csw-dlg h4{margin:16px 0 6px;font-size:13px}
+.csw-rule-form{display:grid;grid-template-columns:170px 1fr;gap:12px 14px;align-items:start}
+.csw-rule-form .k{color:var(--a-muted);padding-top:6px}
+.csw-rule-form .csw-input{width:100%}
+.csw-rule-form textarea.csw-input{font-family:Menlo,Consolas,monospace;font-size:12px;min-height:84px;resize:vertical}
+.csw-rule-form .hint{color:var(--a-muted);font-size:12px;margin-top:4px;line-height:1.45}
+.csw-rule-form .row{display:flex;gap:8px;align-items:center}
 /* Трафик: цвета классов проверены валидатором палитры (светлая и тёмная тема отдельно) */
 .csw{--c-human:#257de0;--c-bot:#f47230;--c-service:#00b894}
 html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
@@ -296,39 +302,10 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
         <div class="csw-bar">
           <span class="csw-muted">Свои правила AppSec проверяют запросы на защищённых сайтах. Режим «наблюдать» только записывает срабатывания в «Атаки».</span>
           <span class="grow"></span>
+          <button class="csw-btn main" data-act="cr-new">Добавить правило</button>
           <button class="csw-btn" data-act="rules-export">Экспорт настроек</button>
           <button class="csw-btn" data-act="rules-import">Импорт настроек</button>
           <input type="file" id="csw-import-file" accept=".json,application/json" style="display:none">
-        </div>
-        <div class="csw-bar">
-          <input class="csw-input" id="csw-cr-slug" placeholder="имя, например block-wp-login" maxlength="41" style="width:200px">
-          <select class="csw-input" id="csw-cr-zone" style="width:auto">
-            <option value="uri">путь (URI)</option>
-            <option value="args">параметры запроса</option>
-            <option value="args_names">имена параметров</option>
-            <option value="body">тело запроса</option>
-            <option value="header">заголовок</option>
-            <option value="method">метод</option>
-            <option value="filename">имя загружаемого файла</option>
-          </select>
-          <input class="csw-input" id="csw-cr-header" placeholder="User-Agent" maxlength="64" style="width:130px;display:none">
-          <select class="csw-input" id="csw-cr-match" style="width:auto">
-            <option value="contains">содержит</option>
-            <option value="startsWith">начинается с</option>
-            <option value="endsWith">заканчивается на</option>
-            <option value="equals">равно</option>
-            <option value="regex">регулярное выражение</option>
-            <option value="libinjectionSQL">SQL-инъекция (libinjection)</option>
-            <option value="libinjectionXSS">XSS (libinjection)</option>
-          </select>
-          <input class="csw-input" id="csw-cr-value" placeholder="значение" maxlength="300" style="width:240px">
-          <label class="csw-switch"><input type="checkbox" id="csw-cr-lower" checked><span class="track"></span><span>без учёта регистра</span></label>
-          <select class="csw-input" id="csw-cr-mode" style="width:auto">
-            <option value="block">блокировать</option>
-            <option value="observe">наблюдать</option>
-          </select>
-          <input class="csw-input" id="csw-cr-comment" placeholder="Комментарий" maxlength="100" style="width:160px">
-          <button class="csw-btn main" data-act="cr-save">Сохранить</button>
         </div>
         <div id="csw-custom"><div class="csw-empty">Загрузка…</div></div>
       </div>
@@ -642,10 +619,29 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Продолжить': 'Continue',
     'Трафик': 'Traffic',
     'Свои правила': 'Custom rules',
+    'Добавить правило': 'Add rule',
+    'Новое правило': 'New rule',
+    'Правило {name}': 'Rule {name}',
+    'Где искать': 'Where to look',
+    'Как сравнивать': 'How to compare',
+    'Значение': 'Value',
+    'Регистр': 'Case',
+    'не нужно': 'not needed',
+    'Имя правила не меняется. Нужно другое имя: создайте новое правило и удалите это.': 'The rule name cannot change. For another name, create a new rule and remove this one.',
+    'Латиница, цифры и дефис. Видно в «Атаках» как aapanel/custom-имя.': 'Latin letters, digits and hyphens. Shown in Attacks as aapanel/custom-name.',
+    'До 300 символов, без переводов строки.': 'Up to 300 characters, no line breaks.',
+    'Значение сравнивается с запросом, переведённым в нижний регистр: пишите его маленькими буквами.': 'The value is compared with the lowercased request: write it in lowercase.',
+    '«Блокировать»: запрос получает 403, после двух блоков за минуту адрес банится. «Наблюдать»: только запись в «Атаки».': 'Block: the request gets a 403, and two blocks within a minute ban the address. Observe: only a record in Attacks.',
+    'Подстрока где угодно в значении, например /wp-login.php': 'A substring anywhere in the value, for example /wp-login.php',
+    'Значение начинается с этой строки, например /admin/': 'The value starts with this string, for example /admin/',
+    'Значение заканчивается этой строкой, например .sql': 'The value ends with this string, for example .sql',
+    'Значение целиком совпадает с этой строкой': 'The whole value equals this string',
+    'Регулярное выражение в синтаксисе RE2 (Go): без lookahead и обратных ссылок. Пример: (?:^|/)\\.env(?:\\.[^/]*)?$': 'A regular expression in RE2 (Go) syntax: no lookahead or backreferences. Example: (?:^|/)\\.env(?:\\.[^/]*)?$',
+    'Библиотека libinjection сама распознаёт SQL-инъекцию, значение не нужно': 'libinjection detects SQL injection itself, no value needed',
+    'Библиотека libinjection сама распознаёт XSS, значение не нужно': 'libinjection detects XSS itself, no value needed',
     'Свои правила AppSec проверяют запросы на защищённых сайтах. Режим «наблюдать» только записывает срабатывания в «Атаки».': 'Custom AppSec rules check requests on protected sites. Observe mode only records matches in Attacks.',
     'Экспорт настроек': 'Export settings',
     'Импорт настроек': 'Import settings',
-    'имя, например block-wp-login': 'name, for example block-wp-login',
     'путь (URI)': 'path (URI)',
     'параметры запроса': 'request parameters',
     'имена параметров': 'parameter names',
@@ -659,7 +655,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'равно': 'equals',
     'регулярное выражение': 'regular expression',
     'SQL-инъекция (libinjection)': 'SQL injection (libinjection)',
-    'значение': 'value',
+    'XSS (libinjection)': 'XSS (libinjection)',
     'без учёта регистра': 'case-insensitive',
     'блокировать': 'block',
     'AppSec выключен на вкладке «Статус»: свои правила сохранятся, но работать не будут.': 'AppSec is off on the Status tab: custom rules are saved but will not work.',
@@ -1275,6 +1271,65 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     $('#csw-custom').append(html + '</tbody></table></div>');
   }
 
+  var MATCH_HINTS = {
+    contains: 'Подстрока где угодно в значении, например /wp-login.php',
+    startsWith: 'Значение начинается с этой строки, например /admin/',
+    endsWith: 'Значение заканчивается этой строкой, например .sql',
+    equals: 'Значение целиком совпадает с этой строкой',
+    regex: 'Регулярное выражение в синтаксисе RE2 (Go): без lookahead и обратных ссылок. Пример: (?:^|/)\\.env(?:\\.[^/]*)?$',
+    libinjectionSQL: 'Библиотека libinjection сама распознаёт SQL-инъекцию, значение не нужно',
+    libinjectionXSS: 'Библиотека libinjection сама распознаёт XSS, значение не нужно'
+  };
+
+  function opts(map, cur) {
+    return Object.keys(map).map(function (k) {
+      return '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + esc(t(map[k])) + '</option>';
+    }).join('');
+  }
+
+  function syncRuleForm($f) {
+    var zone = $f.find('[name=zone]').val(), match = $f.find('[name=match]').val();
+    $f.find('[name=header]').toggle(zone === 'header');
+    var lib = /^libinjection/.test(match);
+    $f.find('[name=value]').prop('disabled', lib).attr('placeholder', lib ? t('не нужно') : '');
+    $f.find('.hint-match').text(t(MATCH_HINTS[match] || ''));
+  }
+
+  function openRuleEditor(r) {
+    var edit = !!r;
+    r = r || { slug: '', zone: 'uri', header: '', match: 'contains', value: '', lowercase: true, mode: 'block', comment: '' };
+    var html = '<div class="csw csw-dlg" style="min-height:0"><div class="csw-rule-form">' +
+      '<span class="k">' + esc(t('Имя')) + '</span><div><input class="csw-input" name="slug" maxlength="41" value="' + esc(r.slug) + '"' + (edit ? ' readonly' : '') +
+      ' placeholder="block-wp-login"><div class="hint">' + esc(edit ? t('Имя правила не меняется. Нужно другое имя: создайте новое правило и удалите это.') : t('Латиница, цифры и дефис. Видно в «Атаках» как aapanel/custom-имя.')) + '</div></div>' +
+      '<span class="k">' + esc(t('Где искать')) + '</span><div class="row"><select class="csw-input" name="zone">' + opts(ZONE_NAMES, r.zone) + '</select>' +
+      '<input class="csw-input" name="header" maxlength="64" placeholder="User-Agent" value="' + esc(r.header) + '" style="max-width:200px"></div>' +
+      '<span class="k">' + esc(t('Как сравнивать')) + '</span><div><select class="csw-input" name="match">' + opts(MATCH_NAMES, r.match) + '</select><div class="hint hint-match"></div></div>' +
+      '<span class="k">' + esc(t('Значение')) + '</span><div><textarea class="csw-input" name="value" maxlength="300" spellcheck="false">' + esc(r.value) + '</textarea>' +
+      '<div class="hint">' + esc(t('До 300 символов, без переводов строки.')) + '</div></div>' +
+      '<span class="k">' + esc(t('Регистр')) + '</span><div>' + sw('', r.lowercase, 'name="lowercase"', esc(t('без учёта регистра'))) +
+      '<div class="hint">' + esc(t('Значение сравнивается с запросом, переведённым в нижний регистр: пишите его маленькими буквами.')) + '</div></div>' +
+      '<span class="k">' + esc(t('Режим')) + '</span><div><select class="csw-input" name="mode" style="max-width:220px">' + opts({ block: 'блокировать', observe: 'наблюдать' }, r.mode) + '</select>' +
+      '<div class="hint">' + esc(t('«Блокировать»: запрос получает 403, после двух блоков за минуту адрес банится. «Наблюдать»: только запись в «Атаки».')) + '</div></div>' +
+      '<span class="k">' + esc(t('Комментарий')) + '</span><div><input class="csw-input" name="comment" maxlength="100" value="' + esc(r.comment) + '"></div>' +
+      '</div></div>';
+    layer.open({
+      type: 1, title: edit ? t('Правило {name}', { name: r.slug }) : t('Новое правило'), area: [Math.min(760, window.innerWidth - 40) + 'px', 'auto'],
+      content: html, btn: [t('Сохранить'), t('Отмена')], closeBtn: 2,
+      success: function (layero) { syncRuleForm(layero.find('.csw-rule-form')); layero.find('[name=' + (edit ? 'value' : 'slug') + ']').focus(); },
+      yes: function (idx, layero) {
+        var $f = layero.find('.csw-rule-form');
+        var rule = { slug: $f.find('[name=slug]').val().trim(), zone: $f.find('[name=zone]').val(), header: $f.find('[name=header]').val().trim(),
+                     match: $f.find('[name=match]').val(), value: $f.find('[name=value]').val().replace(/[\r\n]+/g, ''),
+                     lowercase: $f.find('[name=lowercase]').prop('checked'), mode: $f.find('[name=mode]').val(),
+                     comment: $f.find('[name=comment]').val().trim() };
+        busy(api('custom_rule_save', { rule: JSON.stringify(rule) })).then(done).then(function () {
+          layer.close(idx);
+          loadRules('custom');
+        }, function () {});
+      }
+    });
+  }
+
   function exportRules() {
     busy(api('rules_export')).then(function (res) {
       var blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' });
@@ -1629,8 +1684,9 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       allowAdd(String($b.data('ip')), '').then(function () { showIp(state.ipCard); }, function () {});
     }
   });
-  $root.on('change', '#csw-cr-zone', function () { $('#csw-cr-header').toggle($(this).val() === 'header'); });
-  $root.on('change', '#csw-cr-match', function () { $('#csw-cr-value').prop('disabled', /^libinjection/.test($(this).val())); });
+  $(document).off('change.cswrule').on('change.cswrule', '.csw-rule-form select[name=zone], .csw-rule-form select[name=match]', function () {
+    syncRuleForm($(this).closest('.csw-rule-form'));
+  });
   $root.on('change', '#csw-import-file', function () {
     var file = this.files && this.files[0];
     this.value = '';
@@ -1751,22 +1807,9 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       case 'ip-card': showIp(String($b.data('ip'))); break;
       case 'rules-export': exportRules(); break;
       case 'rules-import': $('#csw-import-file').click(); break;
-      case 'cr-save':
-        var rule = { slug: $('#csw-cr-slug').val().trim(), zone: $('#csw-cr-zone').val(), header: $('#csw-cr-header').val().trim(),
-                     match: $('#csw-cr-match').val(), value: $('#csw-cr-value').val(), lowercase: $('#csw-cr-lower').prop('checked'),
-                     mode: $('#csw-cr-mode').val(), comment: $('#csw-cr-comment').val().trim() };
-        busy(api('custom_rule_save', { rule: JSON.stringify(rule) })).then(done).then(function () {
-          $('#csw-cr-slug, #csw-cr-value, #csw-cr-comment, #csw-cr-header').val('');
-          loadRules('custom');
-        }, function () {});
-        break;
+      case 'cr-new': openRuleEditor(null); break;
       case 'cr-edit':
-        var r0 = (state.rules.custom_rules || []).filter(function (x) { return x.slug === String($b.data('slug')); })[0];
-        if (r0) {
-          $('#csw-cr-slug').val(r0.slug); $('#csw-cr-zone').val(r0.zone).trigger('change'); $('#csw-cr-header').val(r0.header);
-          $('#csw-cr-match').val(r0.match).trigger('change'); $('#csw-cr-value').val(r0.value); $('#csw-cr-lower').prop('checked', r0.lowercase);
-          $('#csw-cr-mode').val(r0.mode); $('#csw-cr-comment').val(r0.comment);
-        }
+        openRuleEditor((state.rules.custom_rules || []).filter(function (x) { return x.slug === String($b.data('slug')); })[0] || null);
         break;
       case 'cr-remove':
         var slug = String($b.data('slug'));

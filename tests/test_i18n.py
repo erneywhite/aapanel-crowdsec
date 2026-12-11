@@ -60,11 +60,11 @@ def js_used_keys(js):
     found = []
     for m in re.finditer(r"(?<![\w.$])t\(\s*" + JS_STR, code):
         found.append((unescape_js(m.group(1)), 't()'))
-    # var JOB_TITLES, CLS_NAMES = { k: 'Строка' }: значения переводятся при показе через t(JOB_TITLES[k])
-    for line in code.split('\n'):
-        if re.match(r'\s*var (?:JOB|CLS|TARGET|ZONE|MATCH)_[A-Z]+ = \{', line):
-            for m in re.finditer(r':\s*' + JS_STR, line):
-                found.append((unescape_js(m.group(1)), 'JOB_*'))
+    # var JOB_TITLES, CLS_NAMES, MATCH_HINTS = { k: 'Строка', ... }; (можно в несколько строк):
+    # значения переводятся при показе через t(JOB_TITLES[k])
+    for blk in re.finditer(r'var (?:JOB|CLS|TARGET|ZONE|MATCH)_[A-Z]+ = \{(.*?)\};', code, re.S):
+        for m in re.finditer(r':\s*' + JS_STR, blk.group(1)):
+            found.append((unescape_js(m.group(1)), 'JOB_*'))
     for m in re.finditer(r"(?<!function )(?<![\w.$])plural\([^'\n]*?" + JS_STR + r"\s*,\s*" + JS_STR + r"\s*,\s*" + JS_STR + r"\s*\)", code):
         for g in (1, 2, 3):
             found.append((unescape_js(m.group(g)), 'plural()'))
