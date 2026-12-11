@@ -13,10 +13,27 @@
   color:var(--a-text);background:var(--a-bg);font-size:13px;line-height:1.5;
   padding:14px 18px 18px;min-height:520px;box-sizing:border-box;
 }
-/* Окно постоянного размера: статус и вкладки закреплены, прокручивается содержимое вкладки */
+/* Окно постоянного размера: слева разделы, сверху в разделе подвкладки; прокручивается
+   только содержимое подвкладки, поэтому меню и вкладки всегда на месте */
 #csw{display:flex;flex-direction:column;height:calc(100vh - 130px);min-height:0;padding-bottom:0}
-#csw > .csw-status,#csw > .csw-tabs{flex:none}
+#csw > .csw-status{flex:none}
+.csw-body{flex:1;min-height:0;display:flex;gap:16px}
+.csw-nav{flex:none;width:150px;display:flex;flex-direction:column;gap:2px;border-right:1px solid var(--a-border);padding-right:10px}
+.csw-nav button{text-align:left;border:0;background:none;color:var(--a-text);padding:8px 12px;border-radius:5px;cursor:pointer;
+  font-size:13px;display:flex;align-items:center;justify-content:space-between}
+.csw-nav button:hover{background:var(--a-bg-soft)}
+.csw-nav button.on{background:var(--a-bg-soft);color:var(--a-accent);font-weight:600}
+.csw-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.csw-sec{display:none;flex:1;min-height:0;flex-direction:column}
+.csw-sec.on{display:flex}
+.csw-subtabs{flex:none;display:flex;gap:4px;border-bottom:1px solid var(--a-border);margin-bottom:12px;flex-wrap:wrap}
+.csw-subtabs button{padding:7px 14px;cursor:pointer;border:0;background:none;color:var(--a-text);
+  border-bottom:2px solid transparent;margin-bottom:-1px;font-size:13px}
+.csw-subtabs button.on{color:var(--a-accent);border-bottom-color:var(--a-accent)}
+.csw-sub{display:none}.csw-sub.on{display:block}
 .csw-panes{flex:1;min-height:0;overflow-y:auto;padding-bottom:18px;margin-right:-10px;padding-right:10px}
+.cnt{display:inline-block;min-width:18px;padding:0 5px;margin-left:5px;border-radius:9px;
+  font-size:11px;line-height:17px;text-align:center;background:var(--a-accent);color:#fff;font-weight:400}
 .csw *{box-sizing:border-box}
 .csw-status{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px 12px;
   border:1px solid var(--a-border);border-radius:6px;background:var(--a-bg-soft);margin-bottom:12px}
@@ -24,13 +41,6 @@
 .csw-dot.warn{background:var(--a-warn)}
 .csw-dot.bad{background:var(--a-danger)}
 .csw-status .grow{flex:1}
-.csw-tabs{display:flex;gap:4px;border-bottom:1px solid var(--a-border);margin-bottom:12px;flex-wrap:wrap}
-.csw-tab{padding:7px 14px;cursor:pointer;border:0;background:none;color:var(--a-text);
-  border-bottom:2px solid transparent;margin-bottom:-1px;font-size:13px}
-.csw-tab.on{color:var(--a-accent);border-bottom-color:var(--a-accent)}
-.csw-tab .cnt{display:inline-block;min-width:18px;padding:0 5px;margin-left:5px;border-radius:9px;
-  font-size:11px;line-height:17px;text-align:center;background:var(--a-accent);color:#fff}
-.csw-pane{display:none}.csw-pane.on{display:block}
 .csw-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
 .csw-bar .grow{flex:1}
 .csw-btn{border:1px solid var(--a-border);background:var(--a-bg);color:var(--a-text);border-radius:4px;
@@ -101,7 +111,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 .csw-tile .sub{color:var(--a-muted);font-size:12px}
 .csw-key{display:inline-block;width:10px;height:10px;border-radius:2px;flex:none}
 .csw-chart{position:relative;border:1px solid var(--a-border);border-radius:6px;padding:8px 10px 4px;margin-bottom:12px}
-.csw-chart svg{display:block;width:100%;height:180px;overflow:visible}
+.csw-chart svg{display:block;width:100%;height:260px;overflow:visible}
 .csw-chart .csw-legend .grow{flex:1}
 .csw-grid2 .wide{grid-column:1/-1}
 .csw-chart .grid{stroke:var(--a-border);stroke-width:1}
@@ -121,127 +131,168 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 <div class="csw" id="csw">
   <div class="csw-status" id="csw-status"><span class="csw-muted">Загрузка…</span></div>
 
-  <div class="csw-tabs">
-    <button class="csw-tab on" data-tab="status">Статус</button>
-    <button class="csw-tab" data-tab="sites">Сайты</button>
-    <button class="csw-tab" data-tab="traffic">Трафик</button>
-    <button class="csw-tab" data-tab="decisions">Блокировки<span class="cnt" id="csw-dec-cnt" style="display:none"></span></button>
-    <button class="csw-tab" data-tab="alerts">Атаки</button>
-    <button class="csw-tab" data-tab="allow">Белый список</button>
-    <button class="csw-tab" data-tab="hub">Сценарии</button>
-    <button class="csw-tab" data-tab="logs">Журнал</button>
-  </div>
+  <div class="csw-body">
+  <nav class="csw-nav">
+    <button class="on" data-sec="status">Статус</button>
+    <button data-sec="protect">Защита<span class="cnt csw-dec-cnt" style="display:none"></span></button>
+    <button data-sec="attacks">Атаки</button>
+    <button data-sec="traffic">Трафик</button>
+    <button data-sec="hub">Сценарии</button>
+    <button data-sec="logs">Логи</button>
+  </nav>
 
-  <div class="csw-panes">
-  <div class="csw-pane on" data-pane="status">
-    <div id="csw-overview"><div class="csw-empty">Загрузка…</div></div>
-    <div class="csw-section" id="csw-job-box" style="display:none">
+  <div class="csw-main">
+
+  <section class="csw-sec on" data-sec="status">
+    <div class="csw-subtabs">
+      <button class="on" data-sub="overview">Сводка</button>
+      <button data-sub="jobs">Задачи</button>
+    </div>
+    <div class="csw-panes">
+      <div class="csw-sub on" data-sub="overview">
+        <div id="csw-overview"><div class="csw-empty">Загрузка…</div></div>
+      </div>
+      <div class="csw-sub" data-sub="jobs">
+        <div class="csw-empty" id="csw-job-none">Задач пока не было</div>
+        <div id="csw-job-box" style="display:none">
+          <div class="csw-bar">
+            <strong id="csw-job-title"></strong>
+            <span id="csw-job-state"></span>
+          </div>
+          <pre class="csw-log" id="csw-job-log"></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="csw-sec" data-sec="protect">
+    <div class="csw-subtabs">
+      <button class="on" data-sub="sites">Сайты</button>
+      <button data-sub="bans">Блокировки<span class="cnt csw-dec-cnt" style="display:none"></span></button>
+      <button data-sub="allow">Белый список</button>
+    </div>
+    <div class="csw-panes">
+      <div class="csw-sub on" data-sub="sites">
+        <div class="csw-bar">
+          <input class="csw-input" id="csw-site-q" placeholder="Фильтр по имени или домену" maxlength="64">
+          <span class="grow"></span>
+          <span class="csw-muted" id="csw-sites-sum"></span>
+        </div>
+        <div id="csw-sites"><div class="csw-empty">Загрузка…</div></div>
+      </div>
+      <div class="csw-sub" data-sub="bans">
+        <div class="csw-bar">
+          <input class="csw-input" id="csw-ban-ip" placeholder="IP или подсеть" maxlength="64">
+          <select class="csw-input" id="csw-ban-dur" style="width:auto">
+            <option value="1h">1 час</option>
+            <option value="4h" selected>4 часа</option>
+            <option value="24h">сутки</option>
+            <option value="7d">неделя</option>
+            <option value="30d">месяц</option>
+            <option value="365d">год</option>
+          </select>
+          <input class="csw-input" id="csw-ban-reason" placeholder="Причина (необязательно)" maxlength="200">
+          <button class="csw-btn main" data-act="ban">Заблокировать</button>
+          <span class="grow"></span>
+          <button class="csw-btn" data-act="decisions-reload">Обновить</button>
+        </div>
+        <div id="csw-capi-note"></div>
+        <div id="csw-decisions"><div class="csw-empty">Загрузка…</div></div>
+      </div>
+      <div class="csw-sub" data-sub="allow">
+        <div class="csw-note">Адреса из белого списка CrowdSec не блокирует: ни по логам, ни по AppSec, ни ручным решением. Внесите сюда свой домашний IP, адреса мониторинга и своих серверов.</div>
+        <div class="csw-bar">
+          <input class="csw-input" id="csw-allow-ip" placeholder="IP или подсеть" maxlength="64">
+          <input class="csw-input" id="csw-allow-comment" placeholder="Комментарий" maxlength="100">
+          <button class="csw-btn main" data-act="allow-add">Добавить</button>
+          <button class="csw-btn" data-act="allow-mine" id="csw-allow-mine" style="display:none"></button>
+        </div>
+        <div id="csw-allow"><div class="csw-empty">Загрузка…</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="csw-sec" data-sec="attacks">
+    <div class="csw-subtabs">
+      <button class="on" data-sub="all">Все</button>
+      <button data-sub="waf">AppSec</button>
+      <button data-sub="logs">По логам</button>
+      <button data-sub="manual">Ручные</button>
+    </div>
+    <div class="csw-panes">
       <div class="csw-bar">
-        <strong id="csw-job-title"></strong>
-        <span id="csw-job-state"></span>
+        <input class="csw-input" id="csw-alert-q" placeholder="Фильтр по IP, сценарию, стране" maxlength="64">
+        <span class="grow"></span>
+        <button class="csw-btn" data-act="alerts-reload">Обновить</button>
       </div>
-      <pre class="csw-log" id="csw-job-log"></pre>
+      <div id="csw-alerts"><div class="csw-empty">Загрузка…</div></div>
     </div>
-  </div>
+  </section>
 
-  <div class="csw-pane" data-pane="sites">
-    <div class="csw-bar">
-      <input class="csw-input" id="csw-site-q" placeholder="Фильтр по имени или домену" maxlength="64">
-      <span class="grow"></span>
-      <span class="csw-muted" id="csw-sites-sum"></span>
+  <section class="csw-sec" data-sec="traffic">
+    <div class="csw-subtabs">
+      <button class="on" data-sub="summary">Сводка</button>
+      <button data-sub="sites">Сайты</button>
+      <button data-sub="ips">IP</button>
+      <button data-sub="pages">Страницы</button>
+      <button data-sub="sources">Источники</button>
+      <button data-sub="service">Служебные</button>
     </div>
-    <div id="csw-sites"><div class="csw-empty">Загрузка…</div></div>
-  </div>
-
-  <div class="csw-pane" data-pane="traffic">
-    <div class="csw-bar">
-      <select class="csw-input" id="csw-tr-site" style="width:auto;max-width:260px"><option value="">Все сайты</option></select>
-      <div class="csw-seg" id="csw-tr-period">
-        <button class="on" data-period="24h">24 часа</button>
-        <button data-period="7d">7 дней</button>
-        <button data-period="30d">30 дней</button>
+    <div class="csw-panes">
+      <div class="csw-bar">
+        <select class="csw-input" id="csw-tr-site" style="width:auto;max-width:260px"><option value="">Все сайты</option></select>
+        <div class="csw-seg" id="csw-tr-period">
+          <button class="on" data-period="24h">24 часа</button>
+          <button data-period="7d">7 дней</button>
+          <button data-period="30d">30 дней</button>
+        </div>
+        <span class="grow"></span>
+        <span class="csw-muted" id="csw-tr-at"></span>
+        <button class="csw-btn" data-act="traffic-collect">Собрать сейчас</button>
       </div>
-      <span class="grow"></span>
-      <span class="csw-muted" id="csw-tr-at"></span>
-      <button class="csw-btn" data-act="traffic-collect">Собрать сейчас</button>
+      <div id="csw-traffic"><div class="csw-empty">Загрузка…</div></div>
     </div>
-    <div id="csw-traffic"><div class="csw-empty">Загрузка…</div></div>
-    <div class="csw-section" id="csw-logs-box"></div>
-  </div>
+  </section>
 
-  <div class="csw-pane" data-pane="decisions">
-    <div class="csw-bar">
-      <input class="csw-input" id="csw-ban-ip" placeholder="IP или подсеть" maxlength="64">
-      <select class="csw-input" id="csw-ban-dur" style="width:auto">
-        <option value="1h">1 час</option>
-        <option value="4h" selected>4 часа</option>
-        <option value="24h">сутки</option>
-        <option value="7d">неделя</option>
-        <option value="30d">месяц</option>
-        <option value="365d">год</option>
-      </select>
-      <input class="csw-input" id="csw-ban-reason" placeholder="Причина (необязательно)" maxlength="200">
-      <button class="csw-btn main" data-act="ban">Заблокировать</button>
-      <span class="grow"></span>
-      <button class="csw-btn" data-act="decisions-reload">Обновить</button>
+  <section class="csw-sec" data-sec="hub">
+    <div class="csw-subtabs">
+      <button class="on" data-sub="collections">Коллекции</button>
+      <button data-sub="scenarios">Сценарии</button>
+      <button data-sub="parsers">Парсеры</button>
+      <button data-sub="appsec-rules">Правила AppSec</button>
     </div>
-    <div id="csw-capi-note"></div>
-    <div id="csw-decisions"><div class="csw-empty">Загрузка…</div></div>
-  </div>
-
-  <div class="csw-pane" data-pane="alerts">
-    <div class="csw-bar">
-      <input class="csw-input" id="csw-alert-q" placeholder="Фильтр по IP, сценарию, стране" maxlength="64">
-      <select class="csw-input" id="csw-alert-kind" style="width:auto">
-        <option value="all">все</option>
-        <option value="waf">AppSec (WAF)</option>
-        <option value="logs">по логам</option>
-        <option value="manual">ручные</option>
-      </select>
-      <span class="grow"></span>
-      <button class="csw-btn" data-act="alerts-reload">Обновить</button>
-    </div>
-    <div id="csw-alerts"><div class="csw-empty">Загрузка…</div></div>
-  </div>
-
-  <div class="csw-pane" data-pane="allow">
-    <div class="csw-note">Адреса из белого списка CrowdSec не блокирует: ни по логам, ни по AppSec, ни ручным решением. Внесите сюда свой домашний IP, адреса мониторинга и своих серверов.</div>
-    <div class="csw-bar">
-      <input class="csw-input" id="csw-allow-ip" placeholder="IP или подсеть" maxlength="64">
-      <input class="csw-input" id="csw-allow-comment" placeholder="Комментарий" maxlength="100">
-      <button class="csw-btn main" data-act="allow-add">Добавить</button>
-      <button class="csw-btn" data-act="allow-mine" id="csw-allow-mine" style="display:none"></button>
-    </div>
-    <div id="csw-allow"><div class="csw-empty">Загрузка…</div></div>
-  </div>
-
-  <div class="csw-pane" data-pane="hub">
-    <div class="csw-bar">
-      <div class="csw-seg" id="csw-hub-kind">
-        <button class="on" data-kind="collections">Коллекции</button>
-        <button data-kind="scenarios">Сценарии</button>
-        <button data-kind="parsers">Парсеры</button>
-        <button data-kind="appsec-rules">Правила AppSec</button>
+    <div class="csw-panes">
+      <div class="csw-bar">
+        <label class="csw-switch"><input type="checkbox" id="csw-hub-all"><span class="track"></span><span>показать доступные в хабе</span></label>
+        <input class="csw-input" id="csw-hub-q" placeholder="Фильтр" maxlength="64" style="width:160px">
+        <span class="grow"></span>
+        <button class="csw-btn" data-act="hub-upgrade">Обновить хаб</button>
       </div>
-      <label class="csw-switch"><input type="checkbox" id="csw-hub-all"><span class="track"></span><span>показать доступные в хабе</span></label>
-      <input class="csw-input" id="csw-hub-q" placeholder="Фильтр" maxlength="64" style="width:160px">
-      <span class="grow"></span>
-      <button class="csw-btn" data-act="hub-upgrade">Обновить хаб</button>
+      <div id="csw-hub"><div class="csw-empty">Загрузка…</div></div>
     </div>
-    <div id="csw-hub"><div class="csw-empty">Загрузка…</div></div>
-  </div>
+  </section>
 
-  <div class="csw-pane" data-pane="logs">
-    <div class="csw-bar">
-      <div class="csw-seg" id="csw-log-kind">
-        <button class="on" data-kind="crowdsec">CrowdSec</button>
-        <button data-kind="nginx">Баунсер в nginx</button>
-      </div>
-      <span class="csw-muted csw-mono" id="csw-log-path"></span>
-      <span class="grow"></span>
-      <button class="csw-btn" data-act="logs-reload">Обновить</button>
+  <section class="csw-sec" data-sec="logs">
+    <div class="csw-subtabs">
+      <button class="on" data-sub="rotation">Ротация</button>
+      <button data-sub="crowdsec">CrowdSec</button>
+      <button data-sub="nginx">Баунсер в nginx</button>
     </div>
-    <pre class="csw-log" id="csw-log"></pre>
+    <div class="csw-panes">
+      <div class="csw-sub on" data-sub="rotation">
+        <div id="csw-logs-box"><div class="csw-empty">Загрузка…</div></div>
+      </div>
+      <div class="csw-sub" data-sub="crowdsec" data-also="nginx">
+        <div class="csw-bar">
+          <span class="csw-muted csw-mono" id="csw-log-path"></span>
+          <span class="grow"></span>
+          <button class="csw-btn" data-act="logs-reload">Обновить</button>
+        </div>
+        <pre class="csw-log" id="csw-log"></pre>
+      </div>
+    </div>
+  </section>
+
   </div>
   </div>
 </div>
@@ -373,7 +424,6 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Атаки': 'Attacks',
     'Белый список': 'Allowlist',
     'Сценарии': 'Scenarios',
-    'Журнал': 'Logs',
     'Фильтр по имени или домену': 'Filter by name or domain',
     'IP или подсеть': 'IP or subnet',
     '1 час': '1 hour',
@@ -386,9 +436,6 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Заблокировать': 'Ban',
     'Обновить': 'Refresh',
     'Фильтр по IP, сценарию, стране': 'Filter by IP, scenario, country',
-    'все': 'all',
-    'по логам': 'from logs',
-    'ручные': 'manual',
     'Адреса из белого списка CrowdSec не блокирует: ни по логам, ни по AppSec, ни ручным решением. Внесите сюда свой домашний IP, адреса мониторинга и своих серверов.':
       'CrowdSec never blocks allowlisted addresses: not from logs, not by AppSec, not by a manual decision. Add your home IP, your monitoring and your own servers here.',
     'Комментарий': 'Comment',
@@ -522,6 +569,17 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Перезапуск CrowdSec займёт несколько секунд. Продолжить?': 'Restarting CrowdSec takes a few seconds. Continue?',
     'Продолжить': 'Continue',
     'Трафик': 'Traffic',
+    'Сводка': 'Overview',
+    'Задачи': 'Jobs',
+    'Задач пока не было': 'No jobs yet',
+    'Все': 'All',
+    'По логам': 'From logs',
+    'Ручные': 'Manual',
+    'Страницы': 'Pages',
+    'Источники': 'Sources',
+    'Логи': 'Logs',
+    'Ротация': 'Rotation',
+    'Выбран один сайт. Таблица сайтов строится по всем сайтам.': 'One site is selected. The site table covers all sites.',
     'Все сайты': 'All sites',
     '24 часа': '24 hours',
     '7 дней': '7 days',
@@ -542,12 +600,10 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Статистики пока нет: сборщик запускается раз в 10 минут. Нажмите «Собрать сейчас», чтобы не ждать.':
       'No statistics yet: the collector runs every 10 minutes. Click Collect now to skip the wait.',
     'IP людей': 'People IPs',
-    'Топ IP (без служебных)': 'Top IPs (without service)',
     'Страницы (люди)': 'Pages (people)',
     'Не найдено (404)': 'Not found (404)',
     'Откуда пришли': 'Referrers',
     'User-Agent (без служебных)': 'User-Agent (without service)',
-    'Служебные IP': 'Service IPs',
     'Эти адреса не считаются посетителями: мониторинг, сам сервер, внутренние сети и белый список. Именно они дают «тысячи посещений» в статистике панели.':
       'These addresses are not counted as visitors: monitoring, this server, internal networks and the allowlist. They are what makes the thousands of visits in the panel statistics.',
     'Пусто': 'Empty',
@@ -596,18 +652,52 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     });
   }
 
-  function showTab(name) {
-    $root.find('.csw-tab').removeClass('on').filter('[data-tab="' + name + '"]').addClass('on');
-    $root.find('.csw-pane').removeClass('on').filter('[data-pane="' + name + '"]').addClass('on');
-    if (name === 'sites') loadSites();
-    if (name === 'decisions') loadDecisions();
-    if (name === 'alerts') loadAlerts();
-    if (name === 'allow') loadAllow();
-    if (name === 'hub') loadHub();
-    if (name === 'logs') loadLogs();
-    if (name === 'traffic') { loadTraffic(); loadLogsInfo(); }
-    if (name === 'status') loadStatus();
+  // Слева разделы, сверху подвкладки. Что грузить при открытии подвкладки, решает openSub.
+  function showSection(sec) {
+    $root.find('.csw-nav button').removeClass('on').filter('[data-sec="' + sec + '"]').addClass('on');
+    $root.find('.csw-sec').removeClass('on').filter('[data-sec="' + sec + '"]').addClass('on');
+    var sub = $root.find('.csw-sec[data-sec="' + sec + '"] .csw-subtabs button.on').data('sub');
+    openSub(sec, sub);
   }
+
+  function showSub(sec, sub) {
+    var $sec = $root.find('.csw-sec[data-sec="' + sec + '"]');
+    if (!$sec.hasClass('on')) {
+      $root.find('.csw-nav button').removeClass('on').filter('[data-sec="' + sec + '"]').addClass('on');
+      $root.find('.csw-sec').removeClass('on');
+      $sec.addClass('on');
+    }
+    $sec.find('.csw-subtabs button').removeClass('on').filter('[data-sub="' + sub + '"]').addClass('on');
+    openSub(sec, sub);
+  }
+
+  function openSub(sec, sub) {
+    var $sec = $root.find('.csw-sec[data-sec="' + sec + '"]');
+    // у подвкладки может не быть своей панели (атаки, сценарии): тогда общий список с фильтром;
+    // data-also: одна панель на несколько подвкладок (журналы)
+    var $panes = $sec.find('.csw-sub');
+    if ($panes.length) {
+      $panes.removeClass('on').filter(function () {
+        return $(this).data('sub') === sub || ($(this).attr('data-also') || '').split(' ').indexOf(sub) !== -1;
+      }).addClass('on');
+    }
+    switch (sec) {
+      case 'status': if (sub === 'overview') loadStatus(); break;
+      case 'protect':
+        if (sub === 'sites') loadSites();
+        if (sub === 'bans') loadDecisions();
+        if (sub === 'allow') loadAllow();
+        break;
+      case 'attacks': state.alertKind = sub; if (state.alerts) renderAlerts(); else loadAlerts(); break;
+      case 'traffic': state.trSub = sub; if (state.traffic) renderTraffic(); else loadTraffic(); break;
+      case 'hub': state.hubKind = sub; loadHub(); break;
+      case 'logs':
+        if (sub === 'rotation') loadLogsInfo();
+        else { state.logKind = sub; loadLogs(); }
+        break;
+    }
+  }
+
 
   // ---------------------------------------------------------------- статус
 
@@ -637,7 +727,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       var local = 0, counts = d.decision_counts || {};
       Object.keys(counts).forEach(function (k) { if (k !== 'CAPI' && k !== 'lists') local += counts[k]; });
       parts.push(t('активных блокировок: {n}', { n: local }));
-      $('#csw-dec-cnt').text(local).toggle(local > 0);
+      $root.find('.csw-dec-cnt').text(local).toggle(local > 0);
     }
     $('#csw-status').html('<span class="csw-dot ' + (dot === 'ok' ? '' : dot) + '"></span>' +
       parts.map(esc).join(' · ') + '<span class="grow"></span>');
@@ -694,6 +784,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   function watchJob(id) {
     if (state.job !== id) { state.job = id; state.offset = 0; $('#csw-job-log').text(''); }
     $('#csw-job-box').show();
+    $('#csw-job-none').hide();
     clearTimeout(state.timer);
     pollJob();
   }
@@ -717,7 +808,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   function startJob(method, data) {
     return api(method, data).then(function (res) {
       watchJob(res.data.id);
-      showTab('status');
+      showSub('status', 'jobs');
       setTimeout(loadStatus, 800);
     });
   }
@@ -768,7 +859,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 
   function renderDecisions() {
     var list = state.decisions || [];
-    $('#csw-dec-cnt').text(list.length).toggle(list.length > 0);
+    $root.find('.csw-dec-cnt').text(list.length).toggle(list.length > 0);
     if (!list.length) { $('#csw-decisions').html('<div class="csw-empty">' + esc(t('Блокировок нет')) + '</div>'); return; }
     var html = '<div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('IP / подсеть')) + '</th><th>' + esc(t('Причина')) +
       '</th><th>' + esc(t('Источник')) + '</th><th>' + esc(t('Тип')) + '</th><th>' + esc(t('Страна')) + '</th><th>' + esc(t('Осталось')) +
@@ -802,7 +893,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 
   function renderAlerts() {
     var list = state.alerts || [];
-    var q = ($('#csw-alert-q').val() || '').toLowerCase().trim(), kind = $('#csw-alert-kind').val();
+    var q = ($('#csw-alert-q').val() || '').toLowerCase().trim(), kind = state.alertKind || 'all';
     list = list.filter(function (a) {
       if (kind !== 'all' && alertKind(a) !== kind) return false;
       return !q || [a.ip, a.scenario, a.country, a.as_name].join(' ').toLowerCase().indexOf(q) !== -1;
@@ -926,6 +1017,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   var CLS_SHORT = { human: 'человек', bot: 'бот', service: 'служебный' };
   state.trSite = '';
   state.trPeriod = '24h';
+  state.trSub = 'summary';
 
   function fmtNum(n) { return String(n || 0).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
 
@@ -961,33 +1053,48 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       $('#csw-traffic').html('<div class="csw-empty">' + esc(t('Статистики пока нет: сборщик запускается раз в 10 минут. Нажмите «Собрать сейчас», чтобы не ждать.')) + '</div>');
       return;
     }
+    var html = '', top = d.top || {};
+    switch (state.trSub) {
+      case 'summary': html = trafficSummary(d); break;
+      case 'sites':
+        html = state.trSite
+          ? '<div class="csw-empty">' + esc(t('Выбран один сайт. Таблица сайтов строится по всем сайтам.')) + ' <button class="csw-btn sm" data-act="tr-all-sites">' + esc(t('Все сайты')) + '</button></div>'
+          : (d.sites.length ? sitesTable(d.sites) : '<div class="csw-empty">' + esc(t('Пусто')) + '</div>');
+        break;
+      case 'ips': html = ipTable(top.ips); break;
+      case 'pages':
+        html = '<div class="csw-grid2">' + topBlock(t('Страницы (люди)'), keyTable(top.path, true)) +
+          topBlock(t('Не найдено (404)'), keyTable(top.e404, true)) + '</div>';
+        break;
+      case 'sources':
+        html = '<div class="csw-grid2">' + topBlock(t('Откуда пришли'), keyTable(top.ref)) +
+          topBlock(t('User-Agent (без служебных)'), keyTable(top.ua, true)) + '</div>';
+        break;
+      case 'service':
+        html = '<div class="csw-note">' + esc(t('Эти адреса не считаются посетителями: мониторинг, сам сервер, внутренние сети и белый список. Именно они дают «тысячи посещений» в статистике панели.')) + '</div>' +
+          keyTable((top.service || []).map(function (x) { return { key: x.ip, hits: x.hits }; }), true);
+        break;
+    }
+    $('#csw-traffic').html(html);
+    drawChart();
+  }
+
+  function trafficSummary(d) {
     var tot = d.totals, html = '<div class="csw-tiles">';
     CLS.forEach(function (c) {
       var x = tot[c] || {};
       html += '<div class="csw-tile"><div class="lbl">' + key(c) + esc(t(CLS_NAMES[c])) + '</div><div class="num">' + fmtNum(x.requests) +
         '</div><div class="sub">' + (c === 'service' ? esc(t('мониторинг, сервер, белый список')) : esc(t('{n} IP', { n: fmtNum(x.ips) }))) + '</div></div>';
     });
-    var h = tot.human || {}, b = tot.bot || {}, sv = tot.service || {};
+    var h = tot.human || {}, b = tot.bot || {};
     html += '<div class="csw-tile"><div class="lbl">' + esc(t('Ошибки')) + '</div><div class="num">' + fmtNum((h.s4 || 0) + (h.s5 || 0) + (b.s4 || 0) + (b.s5 || 0)) +
       '</div><div class="sub">' + esc(t('4xx: {a} · 5xx: {b}', { a: fmtNum((h.s4 || 0) + (b.s4 || 0)), b: fmtNum((h.s5 || 0) + (b.s5 || 0)) })) + '</div></div>';
     html += '<div class="csw-tile"><div class="lbl">' + esc(t('Отдано')) + '</div><div class="num">' + esc(fmtBytes((h.bytes || 0) + (b.bytes || 0))) +
       '</div><div class="sub">' + esc(t('людям и ботам')) + '</div></div></div>';
-    var shown = chartClasses();
-    html += '<div class="csw-chart"><div class="csw-legend">' + shown.map(function (c) { return '<span>' + key(c) + esc(t(CLS_NAMES[c])) + '</span>'; }).join('') +
+    html += '<div class="csw-chart"><div class="csw-legend">' + chartClasses().map(function (c) { return '<span>' + key(c) + esc(t(CLS_NAMES[c])) + '</span>'; }).join('') +
       '<span class="grow"></span>' + sw('csw-tr-svc', state.trService, '', esc(t('показывать служебные'))) +
       '</div><div class="csw-chart-plot"></div><div class="csw-tip"></div></div>';
-    if (!state.trSite && d.sites.length) html += sitesTable(d.sites);
-    html += '<div class="csw-grid2">' +
-      topBlock(t('Топ IP (без служебных)'), ipTable(d.top.ips), true) +
-      topBlock(t('Страницы (люди)'), keyTable(d.top.path, true)) +
-      topBlock(t('Не найдено (404)'), keyTable(d.top.e404, true)) +
-      topBlock(t('Откуда пришли'), keyTable(d.top.ref)) +
-      topBlock(t('User-Agent (без служебных)'), keyTable(d.top.ua, true)) +
-      topBlock(t('Служебные IP'), '<div class="csw-muted" style="margin-bottom:6px">' + esc(t('Эти адреса не считаются посетителями: мониторинг, сам сервер, внутренние сети и белый список. Именно они дают «тысячи посещений» в статистике панели.')) + '</div>' +
-        keyTable((d.top.service || []).map(function (x) { return { key: x.ip, hits: x.hits }; }), true)) +
-      '</div>';
-    $('#csw-traffic').html(html);
-    drawChart();
+    return html;
   }
 
   // Служебные (мониторинг) по умолчанию скрыты: их в разы больше, и люди на графике теряются
@@ -1002,7 +1109,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   }
 
   function chartSvg(d, W) {
-    var pts = d.series || [], H = 180, top = 6, bottom = 22, left = 44, CL = chartClasses();
+    var pts = d.series || [], H = 260, top = 6, bottom = 22, left = 44, CL = chartClasses();
     var max = 0;
     pts.forEach(function (p) { var s = 0; CL.forEach(function (c) { s += p[c] || 0; }); max = Math.max(max, s); });
     // шаг сетки: круглое число, 3–5 линий
@@ -1102,7 +1209,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   $root.on('click', 'tr[data-tr-site]', function () {
     state.trSite = $(this).attr('data-tr-site');
     $('#csw-tr-site').val(state.trSite);
-    loadTraffic();
+    showSub('traffic', 'summary');
   });
 
   function loadLogsInfo() {
@@ -1132,24 +1239,15 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 
   // ---------------------------------------------------------------- события
 
-  $root.on('click', '.csw-tab', function () { showTab($(this).data('tab')); });
+  $root.on('click', '.csw-nav button', function () { showSection($(this).data('sec')); });
+  $root.on('click', '.csw-subtabs button', function () {
+    showSub($(this).closest('.csw-sec').data('sec'), $(this).data('sub'));
+  });
 
   $root.on('input', '#csw-site-q', renderSites);
   $root.on('input', '#csw-alert-q', renderAlerts);
-  $root.on('change', '#csw-alert-kind', renderAlerts);
   $root.on('input', '#csw-hub-q', renderHub);
   $root.on('change', '#csw-hub-all', loadHub);
-
-  $root.on('click', '#csw-hub-kind button', function () {
-    $(this).addClass('on').siblings().removeClass('on');
-    state.hubKind = $(this).data('kind');
-    loadHub();
-  });
-  $root.on('click', '#csw-log-kind button', function () {
-    $(this).addClass('on').siblings().removeClass('on');
-    state.logKind = $(this).data('kind');
-    loadLogs();
-  });
 
   $root.on('change', '[data-site-protect]', function () {
     var site = $(this).attr('data-site-protect');
@@ -1244,6 +1342,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       case 'hub-upgrade': busy(api('hub_upgrade')).then(done).then(loadHub, function () {}); break;
       case 'logs-reload': loadLogs(); break;
       case 'traffic-collect': startJob('traffic_collect'); break;
+      case 'tr-all-sites': state.trSite = ''; $('#csw-tr-site').val(''); loadTraffic(); break;
       case 'rotate-now':
         var keepN = +$('#csw-rot-keep').val();
         layer.confirm(t('Ротировать все логи сайтов сейчас? Текущие файлы станут .1, через сутки сожмутся, через {n} дней удалятся.', { n: keepN }),
