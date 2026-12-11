@@ -6,6 +6,8 @@ A free WAF plugin for [aaPanel](https://www.aapanel.com/) built on [CrowdSec](ht
 
 [Русская версия](README.ru.md)
 
+![Status overview](docs/screenshots/status.png)
+
 ## What it does
 
 - **Installs CrowdSec** from the official packagecloud repository. The repository key is checked against a pinned fingerprint (`6A89E3C2303A901A889971D3376ED5326E93CD0C`) before apt trusts it, and an apt pin keeps the Ubuntu ESM build (1.4.6, no AppSec) from winning.
@@ -28,6 +30,16 @@ A free WAF plugin for [aaPanel](https://www.aapanel.com/) built on [CrowdSec](ht
 - **Log rotation**: `/www/wwwlogs/*.log` daily, 14 days by default (7 to 90), compressed, with `nginx -s reopen`. It is not turned on if the panel cron already cuts the logs.
 
 Sites are not protected until you turn them on. The plugin adds the server's own public addresses to the allowlist so it never bans itself; add your home IP with the "My IP" button.
+
+## Screenshots
+
+![Sites with protection and 24 h stats](docs/screenshots/sites.png)
+
+![Traffic: people, bots and service](docs/screenshots/traffic.png)
+
+![IP card](docs/screenshots/ip-card.png)
+
+![Custom AppSec rules](docs/screenshots/custom-rules.png)
 
 ## Requirements
 

@@ -169,7 +169,7 @@ html.dark .csw{
 .csw-prot-label{font-size:12px;color:var(--st-ok);font-weight:500}
 /* тумблер «Защита» показывает статус, поэтому зелёный, а не акцент панели */
 .csw-site .csw-switch input[data-site-protect]:checked + .track{background:var(--st-ok)}
-.csw-ipl{cursor:pointer;color:var(--a-text-strong);border-bottom:1px dashed var(--a-muted)}
+.csw-ipl{cursor:pointer;color:var(--a-text-strong);border-bottom:1px dashed var(--a-muted);white-space:nowrap;word-break:normal}
 .csw-ipl:hover{color:var(--a-accent);border-bottom-color:var(--a-accent)}
 .csw-form{display:grid;grid-template-columns:200px 1fr;gap:10px 14px;align-items:center;max-width:760px}
 .csw-form .k{color:var(--a-muted)}
@@ -679,7 +679,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'В белый список': 'Allowlist',
     'Атака #{id}': 'Attack #{id}',
     'IP': 'IP',
-    'Провайдер': 'Network',
+    'Провайдер': 'Provider',
     'Сообщение': 'Message',
     'События': 'Events',
     'Подробностей нет': 'No details',
@@ -1631,9 +1631,9 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       esc(t('Режим')) + '</th><th>' + esc(t('Комментарий')) + '</th><th></th></tr></thead><tbody>';
     list.forEach(function (r) {
       var where = t(ZONE_NAMES[r.zone] || r.zone) + (r.header ? ' ' + r.header : '');
-      html += '<tr><td class="mono">' + esc(r.slug) + '</td><td>' + esc(where) + ' <span class="csw-muted">' + esc(t(MATCH_NAMES[r.match] || r.match)) + '</span> ' +
-        (r.value ? '<span class="csw-mono">' + esc(r.value) + '</span>' : '') + (r.lowercase ? ' <span class="csw-muted">(' + esc(t('без учёта регистра')) + ')</span>' : '') +
-        '</td><td>' + (r.mode === 'observe' ? chip(t('наблюдать'), 'warn') : chip(t('блокировать'), 'bad')) + '</td><td>' + esc(r.comment) +
+      html += '<tr><td class="mono" style="white-space:nowrap">' + esc(r.slug) + '</td><td style="width:100%">' + esc(where) + ' <span class="csw-muted">' + esc(t(MATCH_NAMES[r.match] || r.match)) + '</span> ' +
+        (r.value ? '<span class="csw-mono" style="word-break:break-all">' + esc(r.value) + '</span>' : '') + (r.lowercase ? ' <span class="csw-muted">(' + esc(t('без учёта регистра')) + ')</span>' : '') +
+        '</td><td style="white-space:nowrap">' + (r.mode === 'observe' ? chip(t('наблюдать'), 'warn') : chip(t('блокировать'), 'bad')) + '</td><td style="min-width:160px">' + esc(r.comment) +
         '</td><td class="act"><button class="csw-btn sm" data-act="cr-edit" data-slug="' + esc(r.slug) + '">' + esc(t('Изменить')) + '</button>' +
         '<button class="csw-btn sm danger" data-act="cr-remove" data-slug="' + esc(r.slug) + '">' + esc(t('Удалить')) + '</button></td></tr>';
     });
