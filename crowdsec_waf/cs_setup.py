@@ -361,6 +361,13 @@ def uninstall():
     watch.remove_timer()
     restrict.remove()
     restrict.ensure_unit(False)
+    # SSH без плагина снова охраняет fail2ban, если его jail выключали из окна
+    import cs_services
+    if os.path.exists(cs_services.FAIL2BAN_OVERRIDE):
+        try:
+            cs_services.set_fail2ban(True)
+        except core.CsError:
+            pass
     say(_('Плагин отключён от nginx. CrowdSec остался установлен.'))
 
 

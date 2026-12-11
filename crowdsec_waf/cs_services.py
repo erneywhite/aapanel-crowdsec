@@ -1,0 +1,485 @@
+# coding: utf-8
+"""Службы сервера (SSH, FTP, почта, MySQL, phpMyAdmin): цепочка защиты, журнал входов, атаки.
+
+Цепочка защиты для каждой службы: служба работает -> коллекция CrowdSec стоит ->
+её лог реально читается -> порт открыт всем или только белому списку -> баны
+действуют на весь сервер через firewall-баунсер. Где цепочка рвётся, окно это показывает.
+"""
+import datetime
+import fnmatch
+import glob
+import os
+import re
+import time
+
+import cs_core as core
+from cs_i18n import _
+
+FAIL2BAN_OVERRIDE = '/etc/fail2ban/jail.d/zz-crowdsec-waf.local'
+MYSQL_ACQUIS = '/etc/crowdsec/acquis.d/aapanel-mysql.yaml'
+
+SERVICES = [
+    {'id': 'ssh', 'title': 'SSH', 'units': ['ssh', 'sshd'], 'collections': ['crowdsecurity/sshd'],
+     'scenarios': ['crowdsecurity/ssh-bf', 'crowdsecurity/ssh-slow-bf', 'crowdsecurity/ssh-time-based-bf',
+                   'crowdsecurity/ssh-cve-2024-6387', 'crowdsecurity/ssh-refused-conn',
+                   'crowdsecurity/impossible-travel', 'crowdsecurity/impossible-travel-user'],
+     'logs': ['/var/log/auth.log']},
+    {'id': 'ftp', 'title': 'FTP', 'units': ['pure-ftpd'], 'collections': ['fulljackz/pureftpd'],
+     'scenarios': ['fulljackz/pureftpd-bf'], 'logs': ['/var/log/syslog']},
+    {'id': 'mail', 'title': 'Почта', 'units': ['postfix', 'dovecot'], 'collections': ['crowdsecurity/postfix', 'crowdsecurity/dovecot'],
+     'scenarios': ['crowdsecurity/postfix-spam', 'crowdsecurity/postfix-relay-denied', 'crowdsecurity/postfix-helo-rejected',
+                   'crowdsecurity/postfix-non-smtp-command', 'crowdsecurity/dovecot-spam'],
+     'logs': ['/var/log/mail.log'], 'ports': [25, 465, 587, 110, 143, 993, 995]},
+    {'id': 'mysql', 'title': 'MySQL', 'units': ['mysqld', 'mysql'], 'collections': ['crowdsecurity/mysql'],
+     'scenarios': ['crowdsecurity/mysql-bf'], 'logs': ['/www/server/data/*.err'], 'ports': [3306, 33060]},
+    {'id': 'pma', 'title': 'phpMyAdmin', 'units': [], 'collections': ['crowdsecurity/nginx'],
+     'scenarios': [], 'logs': ['/www/wwwlogs/access.log'], 'ports': [887, 888]},
+]
+BY_ID = {s['id']: s for s in SERVICES}
+
+
+def title(svc):
+    return _('Почта') if svc['id'] == 'mail' else svc['title']
+
+# ---------------------------------------------------------------- журнал входов
+
+IP = r'([0-9a-fA-F.:]+)'
+LOGIN_RULES = {
+    'ssh': [
+        (re.compile(r'sshd\[\d+\]: Accepted (\S+) for (\S+) from ' + IP + r' port'), True, ('method', 'user', 'ip')),
+        # «Failed ... for invalid user» дублирует строку «Invalid user», её не считаем
+        (re.compile(r'sshd\[\d+\]: Failed (\S+) for (?!invalid user )(\S+) from ' + IP + r' port'), False, ('method', 'user', 'ip')),
+        (re.compile(r'sshd\[\d+\]: Invalid user (\S*) from ' + IP + r' port'), False, ('user', 'ip')),
+        (re.compile(r'sshd\[\d+\]: Connection closed by authenticating user (\S+) ' + IP + r' port \d+ \[preauth\]'), False, ('user', 'ip')),
+    ],
+    'ftp': [
+        (re.compile(r'pure-ftpd(?:\[\d+\])?: \(\S*?@' + IP + r'\) \[INFO\] (\S+) is now logged in'), True, ('ip', 'user')),
+        (re.compile(r'pure-ftpd(?:\[\d+\])?: \(\S*?@' + IP + r'\) \[WARNING\] Authentication failed for user \[([^\]]*)\]'), False, ('ip', 'user')),
+    ],
+    'mail': [
+        (re.compile(r'dovecot(?:\[\d+\])?: (\w+)-login: Login: user=<([^>]*)>.*?rip=' + IP), True, ('method', 'user', 'ip')),
+        (re.compile(r'dovecot(?:\[\d+\])?: (\w+)-login: (?:Disconnected|Aborted login)[^(]*\(auth failed[^)]*\)'
+                    r'(?:: user=<([^>]*)>)?.*?rip=' + IP), False, ('method', 'user', 'ip')),
+        (re.compile(r'postfix/\S+\[\d+\]: warning: [^\[\s]*\[' + IP + r'\]: SASL (\S+) authentication failed[^,]*(?:, sasl_username=(\S+))?'),
+         False, ('ip', 'method', 'user')),
+        (re.compile(r'postfix/smtpd\[\d+\]: \w+: client=[^\[\s]*\[' + IP + r'\], sasl_method=(\S+), sasl_username=(\S+)'),
+         True, ('ip', 'method', 'user')),
+    ],
+    'mysql': [
+        (re.compile(r"Access denied for user '([^']*)'@'([^']*)'"), False, ('user', 'ip')),
+    ],
+}
+LOGIN_FILES = {'ssh': ['/var/log/auth.log'], 'ftp': ['/var/log/syslog'], 'mail': ['/var/log/mail.log'],
+               'mysql': ['/www/server/data/*.err']}
+
+ISO_RE = re.compile(r'^(\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d)(?:\.\d+)?(Z|[+-]\d\d:?\d\d)?')
+SYSLOG_RE = re.compile(r'^([A-Z][a-z]{2}) +(\d{1,2}) (\d\d:\d\d:\d\d)')
+MONTHS = {m: i for i, m in enumerate(('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'), 1)}
+
+
+def line_time(line, now=None):
+    """Время строки лога: ISO 8601 (rsyslog в новых Ubuntu, MySQL) или классический syslog без года."""
+    m = ISO_RE.match(line)
+    if m:
+        tz = m.group(2) or ''
+        if tz == 'Z':
+            tz = '+00:00'
+        elif tz and ':' not in tz:
+            tz = tz[:3] + ':' + tz[3:]
+        try:
+            dt = datetime.datetime.strptime(m.group(1).replace(' ', 'T'), '%Y-%m-%dT%H:%M:%S')
+        except ValueError:
+            return None
+        if tz:
+            sign = 1 if tz[0] == '+' else -1
+            off = sign * (int(tz[1:3]) * 3600 + int(tz[4:6]) * 60)
+            return int((dt - datetime.datetime(1970, 1, 1)).total_seconds()) - off
+        return int(time.mktime(dt.timetuple()))
+    m = SYSLOG_RE.match(line)
+    if m:
+        now = now or time.time()
+        year = time.localtime(now).tm_year
+        try:
+            ts = time.mktime(time.strptime('%d %s %s %s' % (year, MONTHS.get(m.group(1), 1), m.group(2), m.group(3)), '%Y %m %d %H:%M:%S'))
+        except ValueError:
+            return None
+        if ts > now + 86400:  # декабрьская строка, прочитанная в январе
+            ts = time.mktime(time.strptime('%d %s %s %s' % (year - 1, MONTHS.get(m.group(1), 1), m.group(2), m.group(3)), '%Y %m %d %H:%M:%S'))
+        return int(ts)
+    return None
+
+
+def parse_login(service, line, now=None):
+    for rx, ok, fields in LOGIN_RULES.get(service, ()):
+        m = rx.search(line)
+        if not m:
+            continue
+        item = {'ok': ok, 'user': '', 'ip': '', 'method': ''}
+        for name, value in zip(fields, m.groups()):
+            item[name] = value or ''
+        if not item['ip'] or item['ip'] in ('localhost', '127.0.0.1', '::1'):
+            if service != 'mysql':
+                return None
+        item['ts'] = line_time(line, now)
+        return item
+    return None
+
+
+def log_files(patterns):
+    """Текущие файлы и их первая ротация (.1), старые сначала. Сжатые .gz не читаем."""
+    out = []
+    for pat in patterns:
+        for path in sorted(glob.glob(pat)):
+            if os.path.exists(path + '.1'):
+                out.append(path + '.1')
+            out.append(path)
+    return out
+
+
+def read_tail(path, max_bytes):
+    try:
+        size = os.path.getsize(path)
+        with open(path, 'rb') as f:
+            if size > max_bytes:
+                f.seek(size - max_bytes)
+                f.readline()
+            return f.read().decode('utf-8', 'replace').splitlines()
+    except OSError:
+        return []
+
+
+def logins(service, hours=24, now=None, max_bytes=6 * 1024 * 1024):
+    """Входы за последние hours часов: список (новые сначала) и сводка."""
+    now = int(now or time.time())
+    since = now - hours * 3600
+    items = []
+    for path in log_files(LOGIN_FILES.get(service, [])):
+        for line in read_tail(path, max_bytes):
+            if service == 'ftp' and 'pure-ftpd' not in line:
+                continue
+            item = parse_login(service, line, now)
+            if item and (item['ts'] or 0) >= since:
+                items.append(item)
+    items.sort(key=lambda i: i['ts'] or 0, reverse=True)
+    return items
+
+
+def login_summary(items, now=None, hours=24):
+    now = int(now or time.time())
+    ok = [i for i in items if i['ok']]
+    fail = [i for i in items if not i['ok']]
+    hourly = [0] * hours
+    for i in fail:
+        h = (now - (i['ts'] or now)) // 3600
+        if 0 <= h < hours:
+            hourly[hours - 1 - h] += 1
+
+    def top(key, rows, n=8):
+        d = {}
+        for r in rows:
+            if r[key]:
+                d[r[key]] = d.get(r[key], 0) + 1
+        return sorted(({'name': k, 'count': v} for k, v in d.items()), key=lambda x: -x['count'])[:n]
+    return {'ok': len(ok), 'fail': len(fail), 'ips': len({i['ip'] for i in fail if i['ip']}),
+            'top_ips': top('ip', fail), 'top_users': top('user', fail), 'hourly': hourly,
+            'last_ok': ok[0] if ok else None}
+
+
+# ---------------------------------------------------------------- цепочка защиты
+
+def ssh_ports():
+    ports = []
+    for line in core.read('/etc/ssh/sshd_config').splitlines():
+        m = re.match(r'^\s*Port\s+(\d+)', line)
+        if m:
+            ports.append(int(m.group(1)))
+    for path in glob.glob('/etc/ssh/sshd_config.d/*.conf'):
+        for line in core.read(path).splitlines():
+            m = re.match(r'^\s*Port\s+(\d+)', line)
+            if m:
+                ports.append(int(m.group(1)))
+    return sorted(set(ports)) or [22]
+
+
+def ftp_ports():
+    text = core.read('/www/server/pure-ftpd/etc/pure-ftpd.conf')
+    m = re.search(r'^Bind\s+\S*?,?(\d+)\s*$', text, re.M)
+    ports = [int(m.group(1))] if m else [21]
+    m = re.search(r'^PassivePortRange\s+(\d+)\s+(\d+)', text, re.M)
+    if m:
+        ports.append('%s-%s' % (m.group(1), m.group(2)))
+    return ports
+
+
+def service_ports(svc):
+    if svc['id'] == 'ssh':
+        return ssh_ports()
+    if svc['id'] == 'ftp':
+        return ftp_ports()
+    return list(svc.get('ports') or [])
+
+
+def present(svc):
+    """Служба установлена на сервере."""
+    if svc['id'] == 'pma':
+        return os.path.isdir('/www/server/phpmyadmin')
+    if svc['id'] == 'ftp':
+        return os.path.exists('/www/server/pure-ftpd') or os.path.exists('/etc/init.d/pure-ftpd')
+    if svc['id'] == 'mysql':
+        return os.path.exists('/www/server/mysql/bin/mysqld')
+    for u in svc['units']:
+        if core.service_state(u) != 'absent':
+            return True
+    return False
+
+
+def running(svc):
+    if svc['id'] == 'pma':
+        return core.service_state('nginx') == 'active' or bool(core.run(['pgrep', '-x', 'nginx'], 5)[0] == 0)
+    return any(core.service_state(u) == 'active' for u in svc['units'])
+
+
+def installed_collections():
+    data = core.cscli_json(['collections', 'list'], 30) or {}
+    return {c.get('name'): c.get('status', '') for c in (data.get('collections') or [])}
+
+
+def acquisition():
+    """Чтение логов CrowdSec с его запуска: {путь: {'reads', 'parsed'}}."""
+    data = core.cscli_json(['metrics', 'show', 'acquisition'], 30) or {}
+    out = {}
+    for key, v in (data.get('acquisition') or {}).items():
+        if key.startswith('file:'):
+            out[key[5:]] = {'reads': int(v.get('reads') or 0), 'parsed': int(v.get('parsed') or 0)}
+    return out
+
+
+def log_state(svc, acq):
+    reads = parsed = 0
+    files = []
+    for pat in svc['logs']:
+        for path, v in acq.items():
+            if fnmatch.fnmatch(path, pat):
+                files.append(path)
+                reads += v['reads']
+                parsed += v['parsed']
+    return {'files': files, 'reads': reads, 'parsed': parsed}
+
+
+def port_states(ports):
+    import cs_restrict
+    st = cs_restrict.settings()
+    out = []
+    for p in ports:
+        key = cs_restrict.port_range(p)
+        state = 'closed' if any(cs_restrict.port_range(x) == key for x in st['closed']) else \
+            'allow' if any(cs_restrict.port_range(x) == key for x in st['ports']) else 'open'
+        out.append({'port': p, 'state': state})
+    return out
+
+
+def fail2ban_status(jail='sshd'):
+    if not os.path.exists('/usr/bin/fail2ban-client'):
+        return None
+    disabled = os.path.exists(FAIL2BAN_OVERRIDE)
+    code, out, __ = core.run(['fail2ban-client', 'status', jail], 15)
+    data = {'service': core.service_state('fail2ban'), 'jail': jail, 'enabled': code == 0, 'disabled_by_plugin': disabled,
+            'banned': 0, 'total': 0}
+    m = re.search(r'Currently banned:\s*(\d+)', out)
+    if m:
+        data['banned'] = int(m.group(1))
+    m = re.search(r'Total banned:\s*(\d+)', out)
+    if m:
+        data['total'] = int(m.group(1))
+    return data
+
+
+def set_fail2ban(enabled, jail='sshd'):
+    """Выключает или возвращает jail fail2ban своим файлом в jail.d (последний по алфавиту, перекрывает остальные)."""
+    if enabled:
+        if os.path.exists(FAIL2BAN_OVERRIDE):
+            os.remove(FAIL2BAN_OVERRIDE)
+    else:
+        core.write_atomic(FAIL2BAN_OVERRIDE, '# aaPanel CrowdSec WAF: CrowdSec protects SSH instead of fail2ban\n[%s]\nenabled = false\n' % jail)
+    code, out, err = core.run(['fail2ban-client', 'reload'], 60)
+    if code != 0:
+        raise core.CsError(_('fail2ban не перезагрузился: %s', (err or out).strip()[-300:]))
+
+
+def mysql_query(sql):
+    import sys
+    if '/www/server/panel/class' not in sys.path:
+        sys.path.insert(0, '/www/server/panel/class')
+    import panelMysql
+    return panelMysql.panelMysql().query(sql)
+
+
+def mysql_verbosity():
+    try:
+        rows = mysql_query('SELECT @@log_error_verbosity')
+        return int(rows[0][0])
+    except Exception:
+        return None
+
+
+def set_mysql_verbosity(level):
+    """Неудачные входы MySQL пишет как Note, их видно только при уровне 3. SET PERSIST не требует перезапуска."""
+    if level not in (1, 2, 3):
+        raise core.CsError(_('Неверные данные'))
+    res = mysql_query('SET PERSIST log_error_verbosity = %d' % level)
+    if isinstance(res, str) and 'error' in res.lower():
+        raise core.CsError(res[:300])
+    if mysql_verbosity() != level:
+        raise core.CsError(_('MySQL не принял настройку'))
+
+
+def chain(svc, cols=None, acq=None, firewall_active=None):
+    """Цепочка защиты одной службы: список шагов {key, ok, text, fix}."""
+    cols = installed_collections() if cols is None else cols
+    acq = acquisition() if acq is None else acq
+    steps = []
+    is_running = running(svc)
+    steps.append({'key': 'running', 'ok': is_running, 'text': _('Служба работает') if is_running else _('Служба не запущена')})
+    missing = [c for c in svc['collections'] if c not in cols]
+    steps.append({'key': 'collection', 'ok': not missing,
+                  'text': _('Коллекция %s', ', '.join(svc['collections'])) if not missing else _('Нет коллекции %s', ', '.join(missing)),
+                  'fix': 'collection' if missing else None})
+    log = log_state(svc, acq)
+    if svc['id'] == 'mysql' and not os.path.exists(MYSQL_ACQUIS):
+        steps.append({'key': 'log', 'ok': False, 'text': _('CrowdSec не читает логи MySQL aaPanel'), 'fix': 'mysql_log'})
+    elif not log['files'] and svc['id'] == 'mysql':
+        # источник подключён, но MySQL с запуска CrowdSec в лог ничего не писал
+        steps.append({'key': 'log', 'ok': True, 'text': _('Лог подключён, новых строк пока не было')})
+    elif not log['files']:
+        steps.append({'key': 'log', 'ok': False, 'text': _('CrowdSec не читает %s', ', '.join(svc['logs']))})
+    else:
+        ok = log['parsed'] > 0 or svc['id'] == 'mysql'
+        steps.append({'key': 'log', 'ok': ok, 'reads': log['reads'], 'parsed': log['parsed'],
+                      'text': _('Лог читается: строк %d, разобрано %d', log['reads'], log['parsed'])})
+    if svc['id'] == 'mysql':
+        v = mysql_verbosity()
+        steps.append({'key': 'verbosity', 'ok': v is not None and v >= 3, 'value': v,
+                      'text': _('MySQL пишет неудачные входы в лог') if v and v >= 3 else
+                      _('MySQL не пишет неудачные входы (log_error_verbosity = %s)', v if v is not None else '?'),
+                      'fix': 'mysql_verbosity' if v is not None and v < 3 else None})
+    ports = port_states(service_ports(svc))
+    exposed = [p for p in ports if p['state'] == 'open']
+    steps.append({'key': 'port', 'ok': None if exposed else True, 'ports': ports,
+                  'text': _('Порты открыты всем: %s', ', '.join(str(p['port']) for p in exposed)) if exposed else
+                  _('Порты только для белого списка')})
+    if firewall_active is None:
+        import cs_firewall
+        firewall_active = cs_firewall.status().get('service') == 'active'
+    steps.append({'key': 'firewall', 'ok': firewall_active,
+                  'text': _('Баны действуют на весь сервер (firewall-баунсер)') if firewall_active else
+                  _('Firewall-баунсер не работает: баны по этой службе ничего не блокируют')})
+    return steps
+
+
+# ---------------------------------------------------------------- атаки
+
+def alert_paths(a):
+    out = set()
+    for e in a.get('events') or []:
+        for m in e.get('meta') or []:
+            if m.get('key') == 'datasource_path':
+                out.add(m.get('value'))
+    return out
+
+
+def matches(svc, a):
+    if svc['scenarios']:
+        return (a.get('scenario') or '') in svc['scenarios']
+    return any(fnmatch.fnmatch(p or '', pat) for p in alert_paths(a) for pat in svc['logs'])
+
+
+def attacks(svc, alerts, decisions, now=None, hours=24):
+    now = int(now or time.time())
+    mine = [a for a in alerts or [] if matches(svc, a)]
+    hourly = [0] * hours
+    scen, ips = {}, {}
+    for a in mine:
+        ts = line_time((a.get('created_at') or '').replace(' ', 'T'), now) or now
+        h = (now - ts) // 3600
+        if 0 <= h < hours:
+            hourly[hours - 1 - h] += 1
+        s = a.get('scenario') or ''
+        scen[s] = scen.get(s, 0) + 1
+        ip = (a.get('source') or {}).get('ip') or (a.get('source') or {}).get('value') or ''
+        if ip:
+            ips[ip] = ips.get(ip, 0) + 1
+    bans = [d for d in decisions or [] if svc['scenarios'] and d.get('scenario') in svc['scenarios'] and d.get('type') == 'ban']
+    return {'alerts': len(mine), 'ips': len(ips), 'hourly': hourly,
+            'scenarios': sorted(({'name': k, 'count': v} for k, v in scen.items()), key=lambda x: -x['count']),
+            'top_ips': sorted(({'name': k, 'count': v} for k, v in ips.items()), key=lambda x: -x['count'])[:10],
+            'recent': [core.simplify_alert(a) for a in mine[:30]], 'bans': bans[:100], 'bans_total': len(bans)}
+
+
+def load_alerts():
+    return core.cscli_json(['alerts', 'list', '--since', '24h', '-l', '0'], 60) or []
+
+
+def load_decisions():
+    return core.flatten_decisions(core.cscli_json(['decisions', 'list', '-l', '0'], 60) or [])
+
+
+# ---------------------------------------------------------------- сводка и карточка
+
+def ban_settings():
+    return dict(core.load_settings().get('service_bans') or {})
+
+
+def overview():
+    import cs_dash
+    return cs_dash._cached('services', 15, _overview)
+
+
+def _overview():
+    import cs_firewall
+    cols, acq = installed_collections(), acquisition()
+    fw = cs_firewall.status().get('service') == 'active'
+    alerts, decisions = load_alerts(), load_decisions()
+    bans = ban_settings()
+    out = []
+    for svc in SERVICES:
+        if not present(svc):
+            continue
+        steps = chain(svc, cols, acq, fw)
+        att = attacks(svc, alerts, decisions)
+        li = login_summary(logins(svc['id'])) if svc['id'] in LOGIN_RULES else None
+        out.append({'id': svc['id'], 'title': title(svc), 'chain': steps, 'alerts': att['alerts'], 'bans': att['bans_total'],
+                    'logins': li and {'ok': li['ok'], 'fail': li['fail'], 'ips': li['ips']}, 'ban_duration': bans.get(svc['id'], '')})
+    return out
+
+
+def detail(service_id):
+    svc = BY_ID.get(service_id)
+    if not svc:
+        raise core.CsError(_('Неизвестная служба'))
+    data = {'id': svc['id'], 'title': title(svc), 'chain': chain(svc), 'scenarios': svc['scenarios'],
+            'attacks': attacks(svc, load_alerts(), load_decisions()), 'ban_duration': ban_settings().get(svc['id'], ''),
+            'has_logins': svc['id'] in LOGIN_RULES, 'ports': port_states(service_ports(svc))}
+    if svc['id'] == 'ssh':
+        data['fail2ban'] = fail2ban_status('sshd')
+    return data
+
+
+def install_collections(service_id):
+    svc = BY_ID.get(service_id)
+    if not svc:
+        raise core.CsError(_('Неизвестная служба'))
+    for c in svc['collections']:
+        core.cscli(['collections', 'install', c], 300)
+    code, __, err = core.run(['systemctl', 'reload', 'crowdsec'], 60)
+    if code != 0:
+        raise core.CsError(_('CrowdSec не перезагрузился: %s', err.strip()[-300:]))
+
+
+def ban_scenarios(bans):
+    """{служба: срок} -> [(сценарии, срок)] для профилей CrowdSec, только службы со своими сценариями."""
+    out = []
+    for svc in SERVICES:
+        dur = (bans or {}).get(svc['id'])
+        if dur and svc['scenarios']:
+            out.append((svc['id'], svc['scenarios'], dur))
+    return out

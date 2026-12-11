@@ -81,6 +81,18 @@ def check_duration(value):
     return value
 
 
+def service_bans(settings):
+    import cs_services
+    return cs_services.ban_scenarios(settings.get('service_bans') or {})
+
+
+def check_service_bans(data):
+    import cs_services
+    if not isinstance(data, dict):
+        raise RulesError(_('Неверные данные'))
+    return {k: check_duration(v) for k, v in data.items() if k in cs_services.BY_ID and v}
+
+
 def check_bans(data):
     duration = check_duration(data.get('duration'))
     steps = data.get('steps') or []
@@ -170,10 +182,23 @@ def duration_expr(steps):
     return expr.replace('n ==', 'GetDecisionsCount(Alert.GetValue()) ==')
 
 
-def render_profiles(bans, captcha):
+def render_profiles(bans, captcha, service_bans=()):
+    """service_bans: [(служба, [сценарии], срок)] — свои сроки бана для служб, раньше общих профилей."""
     out = [MARK]
     dur = bans['steps'][0] if bans['progressive'] else bans['duration']
     expr = duration_expr(bans['steps']) if bans['progressive'] else None
+    for sid, scenarios, sdur in service_bans:
+        out += [
+            'name: aapanel_service_%s' % sid,
+            'filters:',
+            ' - Alert.Remediation == true && Alert.GetScope() == "Ip" && Alert.GetScenario() in [%s]'
+            % ', '.join('"%s"' % s for s in scenarios),
+            'decisions:',
+            ' - type: ban',
+            '   duration: %s' % sdur,
+            'on_success: break',
+            '---',
+        ]
     if captcha['enabled']:
         # HTTP-сценарии получают капчу; кто не решает её и попадается снова (3 раза за сутки), получает бан
         out += [
@@ -433,7 +458,7 @@ def build_changes(settings, maps=None):
     for r in custom:
         changes[os.path.join(CUSTOM_DIR, CUSTOM_PREFIX + r['slug'] + '.yaml')] = render_custom_rule(r)
     changes.update({
-        PROFILES: render_profiles(bans_settings(settings), captcha_settings(settings)),
+        PROFILES: render_profiles(bans_settings(settings), captcha_settings(settings), service_bans(settings)),
         PARSER: render_parser(exclusions, logs),
         APPSEC_CONFIG: appsec_conf,
     })
@@ -454,7 +479,7 @@ def export_rules(settings, simulation, allowlist):
     cap = dict(captcha_settings(settings))
     cap.pop('secret_key', None)
     return {'format': EXPORT_FORMAT, 'version': 1, 'exported': int(time.time()),
-            'bans': bans_settings(settings), 'captcha': cap,
+            'bans': bans_settings(settings), 'captcha': cap, 'service_bans': settings.get('service_bans') or {},
             'exclusions': settings.get('exclusions') or [], 'appsec_rules': settings.get('appsec_rules') or {},
             'custom_rules': settings.get('custom_rules') or [], 'simulation': simulation,
             'allowlist': [{'value': i['value'], 'comment': i.get('comment', '')} for i in allowlist or []]}
@@ -468,6 +493,8 @@ def import_rules(settings, data, sites):
     new = dict(settings)
     if 'bans' in data:
         new['bans'] = check_bans(data['bans'])
+    if 'service_bans' in data:
+        new['service_bans'] = check_service_bans(data['service_bans'])
     if 'captcha' in data:
         cap = dict(data['captcha'] or {})
         cap['secret_key'] = captcha_settings(settings).get('secret_key', '')

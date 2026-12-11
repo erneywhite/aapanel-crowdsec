@@ -21,6 +21,7 @@ import cs_dash as dash  # noqa: E402
 import cs_firewall as firewall  # noqa: E402
 import cs_watch as watch  # noqa: E402
 import cs_restrict as restrict  # noqa: E402
+import cs_services as services  # noqa: E402
 from cs_i18n import _  # noqa: E402
 
 # Процесс панели живёт долго и держит модули в памяти: без reload новая версия плагина
@@ -34,6 +35,7 @@ dash = importlib.reload(dash)
 firewall = importlib.reload(firewall)
 watch = importlib.reload(watch)
 restrict = importlib.reload(restrict)
+services = importlib.reload(services)
 
 
 def ok(data=None, msg=''):
@@ -298,6 +300,85 @@ class crowdsec_waf_main:
         """Белый список изменился: пересобираем правила служебных портов, если они есть."""
         if restrict.settings()['ports']:
             restrict.apply()
+
+    # ------------------------------------------------------------ службы
+
+    def _service(self, get):
+        sid = arg(get, 'service', '')
+        if sid not in services.BY_ID:
+            raise core.CsError(_('Неизвестная служба'))
+        return sid
+
+    @guarded
+    def services_overview(self, get):
+        return ok(services.overview())
+
+    @guarded
+    def service_detail(self, get):
+        data = services.detail(self._service(get))
+        data['simulated'] = rules.simulation_status()['scenarios'] if core.installed() else []
+        return ok(data)
+
+    @guarded
+    def service_logins(self, get):
+        sid = self._service(get)
+        items = services.logins(sid)
+        summary = services.login_summary(items)
+        status = arg(get, 'status', 'all')
+        q = (arg(get, 'q', '') or '').strip().lower()[:100]
+        if status == 'ok':
+            items = [i for i in items if i['ok']]
+        elif status == 'fail':
+            items = [i for i in items if not i['ok']]
+        if q:
+            items = [i for i in items if q in i['ip'].lower() or q in i['user'].lower()]
+        return ok({'summary': summary, 'items': items[:200], 'total': len(items)})
+
+    @guarded
+    def service_fix(self, get):
+        sid = self._service(get)
+        fix = arg(get, 'fix', '')
+        if fix == 'collection':
+            services.install_collections(sid)
+            return ok(msg=_('Коллекции установлены, CrowdSec перезагружен'))
+        if fix == 'mysql_log' and sid == 'mysql':
+            import cs_setup
+            cs_setup.setup_services()
+            core.run(['systemctl', 'reload', 'crowdsec'], 60)
+            return ok(msg=_('Логи MySQL aaPanel подключены: /www/server/data/*.err'))
+        if fix == 'mysql_verbosity' and sid == 'mysql':
+            services.set_mysql_verbosity(3)
+            return ok(msg=_('MySQL теперь пишет неудачные входы в лог'))
+        return err(_('Неверные данные'))
+
+    @guarded
+    def service_ban_set(self, get):
+        sid = self._service(get)
+        if not services.BY_ID[sid]['scenarios']:
+            return err(_('У этой службы нет своих сценариев, её баны идут по общим срокам'))
+        settings = core.load_settings()
+        bans = dict(settings.get('service_bans') or {})
+        value = (arg(get, 'duration', '') or '').strip()
+        if value:
+            bans[sid] = rules.check_duration(value)
+        else:
+            bans.pop(sid, None)
+        settings['service_bans'] = bans
+        self._apply_rules(settings)
+        return ok(msg=_('Срок бана для службы: %s', value) if value else _('Служба банится по общим срокам'))
+
+    @guarded
+    def fail2ban_set(self, get):
+        enabled = arg_bool(get, 'enabled')
+        if not enabled:
+            import cs_firewall
+            ssh = services.BY_ID['ssh']
+            if cs_firewall.status().get('service') != 'active':
+                return err(_('Сначала включите firewall-баунсер: без него CrowdSec не закроет SSH'))
+            if not all(c in services.installed_collections() for c in ssh['collections']):
+                return err(_('Сначала поставьте коллекцию crowdsecurity/sshd'))
+        services.set_fail2ban(enabled)
+        return ok(msg=_('fail2ban снова охраняет SSH') if enabled else _('Jail sshd в fail2ban выключен, SSH охраняет CrowdSec'))
 
     # ------------------------------------------------------------ уведомления
 

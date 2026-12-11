@@ -130,6 +130,19 @@ html.dark .csw{
 .csw-seg button+button{border-left:1px solid var(--a-border)}
 .csw-seg button.on{background:var(--a-accent);color:#fff}
 .csw-seg button:disabled{opacity:.45;cursor:not-allowed}
+.csw-chain{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.csw-table .csw-chain{margin:0}
+.csw-link{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--a-border);border-radius:4px;padding:3px 8px;font-size:12px}
+.csw-link .dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--st-mute)}
+.csw-link.ok .dot{background:var(--st-ok)}
+.csw-link.warn .dot{background:var(--st-warn)}
+.csw-link.bad .dot{background:var(--st-bad)}
+.csw-link.bad{border-color:color-mix(in oklch,var(--st-bad) 45%,var(--a-border))}
+.csw-link .v{color:var(--a-muted)}
+#csw-svc-body > .csw-card{margin-bottom:12px}
+#csw-svc-body > h4{margin:12px 0 6px;font-size:13px;font-weight:600}
+.csw-chart-plot[data-height="160"] svg{height:160px}
+.csw-tile .num.warn{color:var(--st-warn)}
 .csw-table tr.is-closed td{background:color-mix(in oklch,var(--st-bad) 8%,transparent)}
 .csw-switch{display:inline-flex;gap:10px;align-items:center;cursor:pointer;user-select:none}
 .csw-switch input{position:absolute;opacity:0;pointer-events:none}
@@ -219,6 +232,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   <nav class="csw-nav">
     <button class="on" data-sec="status" title="Статус"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg><span class="lbl">Статус</span></button>
     <button data-sec="protect" title="Защита"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg><span class="lbl">Защита</span><span class="cnt csw-dec-cnt" style="display:none"></span></button>
+    <button data-sec="services" title="Службы"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/></svg><span class="lbl">Службы</span></button>
     <button data-sec="attacks" title="Атаки"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg><span class="lbl">Атаки</span></button>
     <button data-sec="traffic" title="Трафик"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M8 17v-5M13 17V8M18 17v-8"/></svg><span class="lbl">Трафик</span></button>
     <button data-sec="hub" title="Сценарии"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 4.5-9 4.5-9-4.5z"/><path d="m3 12 9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></svg><span class="lbl">Сценарии</span></button>
@@ -326,6 +340,26 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       <div class="csw-sub" data-sub="policy">
         <div id="csw-policy"><div class="csw-empty">Загрузка…</div></div>
       </div>
+    </div>
+  </section>
+
+  <section class="csw-sec" data-sec="services">
+    <div class="csw-subtabs">
+      <button class="on" data-sub="overview">Обзор</button>
+      <button data-sub="ssh">SSH</button>
+      <button data-sub="ftp">FTP</button>
+      <button data-sub="mail">Почта</button>
+      <button data-sub="mysql">MySQL</button>
+      <button data-sub="pma">phpMyAdmin</button>
+    </div>
+    <div class="csw-panes">
+    <div class="csw-sub on" data-sub="overview">
+      <div class="csw-note">Защита службы держится на цепочке: служба работает, CrowdSec знает её сценарии (коллекция), читает её лог, порт не торчит наружу без нужды, а баны режет firewall-баунсер на весь сервер. Где цепочка рвётся, там красная отметка.</div>
+      <div id="csw-svc-overview"><div class="csw-empty">Загрузка…</div></div>
+    </div>
+    <div class="csw-sub" data-sub="svc" data-also="ssh ftp mail mysql pma">
+      <div id="csw-svc"><div class="csw-empty">Загрузка…</div></div>
+    </div>
     </div>
   </section>
 
@@ -572,6 +606,59 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   var LANG = 'ru';
 
   var EN = {
+    'Jail sshd в fail2ban ловит то же, что CrowdSec, и банит отдельно от него. Когда firewall-баунсер работает, fail2ban для SSH можно выключить.': 'The fail2ban sshd jail catches the same thing as CrowdSec and bans on its own. With the firewall bouncer running, fail2ban for SSH can be turned off.',
+    'jail sshd выключен плагином': 'sshd jail turned off by the plugin',
+    'jail sshd не работает': 'sshd jail is not running',
+    'jail sshd работает': 'sshd jail is running',
+    'Адреса': 'Addresses',
+    'Активные баны': 'Active bans',
+    'Активных банов': 'Active bans',
+    'Атаки и баны': 'Attacks and bans',
+    'по часам за сутки': 'by hour, last 24 hours',
+    'Бан 24ч': 'Ban 24h',
+    'Банов': 'Bans',
+    'Вернуть fail2ban': 'Restore fail2ban',
+    'Входы': 'Logins',
+    'Выключить jail sshd': 'Turn off the sshd jail',
+    'Выключить jail sshd в fail2ban? Его текущие баны снимутся, SSH дальше охраняет CrowdSec через firewall-баунсер. Вернуть можно здесь же.': 'Turn off the fail2ban sshd jail? Its current bans are lifted, and CrowdSec protects SSH through the firewall bouncer from now on. You can restore it here.',
+    'Исправить': 'Fix',
+    'Логин': 'Login',
+    'Настройки': 'Settings',
+    'Неудачные входы': 'Failed logins',
+    'Неудачных входов': 'Failed logins',
+    'Порты': 'Ports',
+    'Разбанить': 'Unban',
+    'Результат': 'Result',
+    'Свой срок для сценариев этой службы. Пусто: общие сроки из «Защиты → Сроки и капча».': 'A duration of its own for this service\'s scenarios. Empty: the common durations from Protection → Durations and captcha.',
+    'Способ': 'Method',
+    'Успешных входов': 'Successful logins',
+    'Цепочка защиты': 'Protection chain',
+    'Чаще всего пробуют адреса': 'Most active addresses',
+    'Чаще всего пробуют логины': 'Most tried logins',
+    'банов сейчас: {n}, всего: {m}': 'bans now: {n}, total: {m}',
+    'вход': 'login',
+    'за сутки не было': 'none in the last 24 hours',
+    'неудачные': 'failed',
+    'общий': 'common',
+    'отказ': 'denied',
+    'по сценариям службы': 'from the service\'s scenarios',
+    'показано {n} из {m}': 'showing {n} of {m}',
+    'последний: {u} с {ip}, {t}': 'last: {u} from {ip}, {t}',
+    'ручной бан со вкладки «Службы»': 'manual ban from the Services tab',
+    'с {n} адресов': 'from {n} addresses',
+    'только наблюдать': 'observe only',
+    'успешные': 'successful',
+    'Защита службы держится на цепочке: служба работает, CrowdSec знает её сценарии (коллекция), читает её лог, порт не торчит наружу без нужды, а баны режет firewall-баунсер на весь сервер. Где цепочка рвётся, там красная отметка.': 'A service is protected by a chain: the service runs, CrowdSec knows its scenarios (collection) and reads its log, the port is not exposed without need, and the firewall bouncer enforces bans server-wide. Where the chain breaks, there is a red mark.',
+    'Обзор': 'Overview',
+    'Почта': 'Mail',
+    'Службы': 'Services',
+    'служба': 'service',
+    'коллекция': 'collection',
+    'лог': 'log',
+    'лог MySQL': 'MySQL log',
+    'порт': 'port',
+    'баны': 'bans',
+    'IP или логин': 'IP or login',
     'Загрузка…': 'Loading…',
     'Статус': 'Status',
     'Сайты': 'Sites',
@@ -1089,6 +1176,9 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
         if (sub === 'exclusions' || sub === 'policy') loadRules(sub);
         if (sub === 'ports') loadPorts();
         break;
+      case 'services':
+        if (sub === 'overview') loadServices(); else { state.svcId = sub; loadService(); }
+        break;
       case 'attacks': state.alertKind = sub; if (state.alerts) renderAlerts(); else loadAlerts(); break;
       case 'traffic': state.trSub = sub; if (state.traffic) renderTraffic(); else loadTraffic(); break;
       case 'hub':
@@ -1318,6 +1408,173 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     $('#csw-notify').html(html);
   }
 
+  // ---------------------------------------------------------------- службы
+
+  function stepName(k) {
+    return { running: t('служба'), collection: t('коллекция'), log: t('лог'), verbosity: t('лог MySQL'), port: t('порт'), firewall: t('баны') }[k] || k;
+  }
+
+  function chainHtml(steps, sid, full) {
+    return '<div class="csw-chain">' + steps.map(function (c) {
+      var cls = c.ok === true ? 'ok' : c.ok === false ? 'bad' : 'warn';
+      return '<div class="csw-link ' + cls + '"' + (full ? '' : ' title="' + esc(c.text) + '"') + '><span class="dot"></span>' +
+        (full ? '<span>' + esc(c.text) + '</span>' : '<span>' + esc(stepName(c.key)) + '</span>') +
+        (c.fix && full ? ' <button class="csw-btn sm" data-svc-fix="' + esc(c.fix) + '" data-svc="' + esc(sid) + '">' + esc(t('Исправить')) + '</button>' : '') + '</div>';
+    }).join('') + '</div>';
+  }
+
+  function loadServices(quiet) {
+    return api('services_overview', {}, quiet).then(function (res) {
+      state.services = res.data || [];
+      var ids = state.services.map(function (x) { return x.id; });
+      $root.find('.csw-sec[data-sec="services"] .csw-subtabs button').each(function () {
+        var sub = $(this).data('sub');
+        $(this).toggle(sub === 'overview' || ids.indexOf(sub) !== -1);
+      });
+      renderServices();
+    }, function () {});
+  }
+
+  function renderServices() {
+    var list = state.services || [];
+    if (!list.length) { $('#csw-svc-overview').html('<div class="csw-empty">' + esc(t('Пусто')) + '</div>'); return; }
+    var html = '<div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('Служба')) + '</th><th>' + esc(t('Цепочка защиты')) + '</th><th class="num">' +
+      esc(t('Неудачных входов')) + '</th><th class="num">' + esc(t('Атак за сутки')) + '</th><th class="num">' + esc(t('Банов')) + '</th><th>' + esc(t('Срок бана')) + '</th></tr></thead><tbody>';
+    list.forEach(function (x) {
+      var broken = x.chain.some(function (c) { return c.ok === false; });
+      html += '<tr class="click' + (broken ? '' : ' is-prot') + '" data-svc-go="' + esc(x.id) + '"><td><b>' + esc(x.title) + '</b></td><td>' + chainHtml(x.chain, x.id, false) + '</td><td class="num">' +
+        (x.logins ? fmtNum(x.logins.fail) + (x.logins.ips ? ' <span class="csw-muted">' + esc(t('с {n} адресов', { n: fmtNum(x.logins.ips) })) + '</span>' : '') : '<span class="csw-muted">—</span>') +
+        '</td><td class="num">' + fmtNum(x.alerts) + '</td><td class="num">' + fmtNum(x.bans) + '</td><td>' + (x.ban_duration ? esc(x.ban_duration) : '<span class="csw-muted">' + esc(t('общий')) + '</span>') + '</td></tr>';
+    });
+    $('#csw-svc-overview').html(html + '</tbody></table></div>');
+  }
+
+  function loadService(quiet) {
+    var sid = state.svcId;
+    if (!quiet) $('#csw-svc').html('<div class="csw-empty">' + esc(t('Загрузка…')) + '</div>');
+    return api('service_detail', { service: sid }, quiet).then(function (res) {
+      if (state.svcId !== sid) return;
+      state.svc = res.data;
+      if (!state.svcView || (state.svcView === 'logins' && !state.svc.has_logins)) state.svcView = state.svc.has_logins ? 'logins' : 'attacks';
+      renderService();
+      if (state.svcView === 'logins') return loadLogins(quiet);
+    }, function () {});
+  }
+
+  function loadLogins(quiet) {
+    var sid = state.svcId;
+    return api('service_logins', { service: sid, status: state.loginStatus || 'all', q: state.loginQ || '' }, quiet).then(function (res) {
+      if (state.svcId !== sid) return;
+      state.logins = res.data;
+      renderLogins();
+    }, function () {});
+  }
+
+  function renderService() {
+    var d = state.svc, v = state.svcView;
+    var views = (d.has_logins ? [['logins', t('Входы')]] : []).concat([['attacks', t('Атаки и баны')], ['settings', t('Настройки')]]);
+    var html = chainHtml(d.chain, d.id, true) + '<div class="csw-bar"><div class="csw-seg" id="csw-svc-view">' + views.map(function (o) {
+      return '<button data-view="' + o[0] + '"' + (v === o[0] ? ' class="on"' : '') + '>' + esc(o[1]) + '</button>';
+    }).join('') + '</div></div><div id="csw-svc-body"></div>';
+    $('#csw-svc').html(html);
+    if (v === 'attacks') renderSvcAttacks();
+    if (v === 'settings') renderSvcSettings();
+    if (v === 'logins' && state.logins && state.logins.svc === d.id) renderLogins();
+  }
+
+  function renderLogins() {
+    var L = state.logins, s = L.summary;
+    L.svc = state.svcId;
+    state.svcChart = state.svcChart || {};
+    state.svcChart['svc-fail'] = s.hourly;
+    var html = '<div class="csw-tiles">' +
+      '<div class="csw-tile"><div class="lbl">' + esc(t('Успешных входов')) + '</div><div class="num">' + fmtNum(s.ok) + '</div><div class="sub">' +
+        (s.last_ok ? esc(t('последний: {u} с {ip}, {t}', { u: s.last_ok.user, ip: s.last_ok.ip, t: fmtTime(s.last_ok.ts) })) : esc(t('за сутки не было'))) + '</div></div>' +
+      '<div class="csw-tile"><div class="lbl">' + esc(t('Неудачных входов')) + '</div><div class="num' + (s.fail ? ' bad' : '') + '">' + fmtNum(s.fail) + '</div><div class="sub">' + esc(t('с {n} адресов', { n: fmtNum(s.ips) })) + '</div></div>' +
+      '</div>';
+    html += '<div class="csw-chart"><div class="csw-legend"><span><span class="csw-key" style="background:var(--st-bad)"></span>' + esc(t('Неудачные входы')) +
+      '</span><span class="grow"></span><span>' + esc(t('по часам за сутки')) + '</span></div><div class="csw-chart-plot" data-chart="svc-fail" data-height="160"></div><div class="csw-tip"></div></div>';
+    html += '<div class="csw-grid2">' + topBlock(t('Чаще всего пробуют адреса'), namedList(s.top_ips, true)) + topBlock(t('Чаще всего пробуют логины'), namedList(s.top_users)) + '</div>';
+    html += '<div class="csw-bar"><div class="csw-seg" id="csw-login-status">' + [['all', t('все')], ['ok', t('успешные')], ['fail', t('неудачные')]].map(function (o) {
+      return '<button data-st="' + o[0] + '"' + ((state.loginStatus || 'all') === o[0] ? ' class="on"' : '') + '>' + esc(o[1]) + '</button>';
+    }).join('') + '</div><input class="csw-input" id="csw-login-q" placeholder="' + esc(t('IP или логин')) + '" value="' + esc(state.loginQ || '') + '"><span class="grow"></span><span class="csw-muted">' +
+      esc(t('показано {n} из {m}', { n: fmtNum(Math.min(L.items.length, L.total)), m: fmtNum(L.total) })) + '</span></div>';
+    html += '<div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('Время')) + '</th><th>IP</th><th>' + esc(t('Логин')) + '</th><th>' + esc(t('Способ')) +
+      '</th><th>' + esc(t('Результат')) + '</th><th></th></tr></thead><tbody>';
+    if (!L.items.length) html += '<tr><td colspan="6" class="csw-empty">' + esc(t('Пусто')) + '</td></tr>';
+    L.items.forEach(function (i) {
+      html += '<tr><td class="csw-muted">' + esc(i.ts ? fmtTime(i.ts) : '—') + '</td><td class="mono">' + (i.ip ? '<span class="csw-ipl" data-ip="' + esc(i.ip) + '">' + esc(i.ip) + '</span>' : '—') +
+        '</td><td class="mono">' + esc(i.user || '—') + '</td><td class="csw-muted">' + esc(i.method || '') + '</td><td>' + tag(i.ok, i.ok ? t('вход') : t('отказ')) + '</td><td class="act">' +
+        (i.ip && !i.ok ? '<button class="csw-btn sm" data-login-ban="' + esc(i.ip) + '">' + esc(t('Бан 24ч')) + '</button>' : '') + '</td></tr>';
+    });
+    $('#csw-svc-body').html(html + '</tbody></table></div>');
+    drawChart('svc-fail');
+  }
+
+  function namedList(list, ip) {
+    if (!list || !list.length) return '<div class="csw-muted">' + esc(t('Пусто')) + '</div>';
+    var max = list[0].count || 1, html = '<div class="csw-scroll"><table class="csw-table"><tbody>';
+    list.forEach(function (x) {
+      html += '<tr><td class="mono">' + (ip ? '<span class="csw-ipl" data-ip="' + esc(x.name) + '">' + esc(x.name) + '</span>' : esc(x.name)) +
+        '<div class="csw-bar-in" style="width:' + Math.max(2, x.count / max * 100) + '%"></div></td><td class="act">' + fmtNum(x.count) + '</td></tr>';
+    });
+    return html + '</tbody></table></div>';
+  }
+
+  function renderSvcAttacks() {
+    var a = state.svc.attacks;
+    state.svcChart = state.svcChart || {};
+    state.svcChart['svc-alerts'] = a.hourly;
+    var html = '<div class="csw-tiles"><div class="csw-tile"><div class="lbl">' + esc(t('Атак за сутки')) + '</div><div class="num' + (a.alerts ? ' warn' : '') + '">' + fmtNum(a.alerts) + '</div><div class="sub">' +
+      esc(t('с {n} адресов', { n: fmtNum(a.ips) })) + '</div></div><div class="csw-tile"><div class="lbl">' + esc(t('Активных банов')) + '</div><div class="num">' + fmtNum(a.bans_total) + '</div><div class="sub">' +
+      esc(t('по сценариям службы')) + '</div></div></div>';
+    html += '<div class="csw-chart"><div class="csw-legend"><span><span class="csw-key" style="background:var(--st-warn)"></span>' + esc(t('Атаки')) +
+      '</span><span class="grow"></span><span>' + esc(t('по часам за сутки')) + '</span></div><div class="csw-chart-plot" data-chart="svc-alerts" data-height="160"></div><div class="csw-tip"></div></div>';
+    html += '<div class="csw-grid2">' + topBlock(t('Сценарии'), namedList(a.scenarios)) + topBlock(t('Адреса'), namedList(a.top_ips, true)) + '</div>';
+    html += '<h4>' + esc(t('Активные баны')) + '</h4><div class="csw-scroll"><table class="csw-table"><thead><tr><th>IP</th><th>' + esc(t('Сценарий')) + '</th><th>' + esc(t('Страна')) + '</th><th>' + esc(t('Осталось')) + '</th><th></th></tr></thead><tbody>';
+    if (!a.bans.length) html += '<tr><td colspan="5" class="csw-empty">' + esc(t('Пусто')) + '</td></tr>';
+    a.bans.forEach(function (d) {
+      html += '<tr><td class="mono"><span class="csw-ipl" data-ip="' + esc(d.value) + '">' + esc(d.value) + '</span></td><td>' + esc(d.scenario) + '</td><td>' + esc(d.country || '') + '</td><td class="csw-muted">' +
+        esc(d.duration || '') + '</td><td class="act"><button class="csw-btn sm" data-svc-unban="' + esc(d.id) + '">' + esc(t('Разбанить')) + '</button></td></tr>';
+    });
+    $('#csw-svc-body').html(html + '</tbody></table></div>');
+    drawChart('svc-alerts');
+  }
+
+  function renderSvcSettings() {
+    var d = state.svc, html = '';
+    if (d.scenarios.length) {
+      html += '<div class="csw-card"><h4>' + esc(t('Срок бана')) + '</h4><div class="csw-muted" style="margin-bottom:8px">' + esc(t('Свой срок для сценариев этой службы. Пусто: общие сроки из «Защиты → Сроки и капча».')) +
+        '</div><div class="csw-bar"><input class="csw-input" id="csw-svc-ban" placeholder="например 168h" value="' + esc(d.ban_duration || '') + '" style="width:140px">' +
+        '<button class="csw-btn" id="csw-svc-ban-save">' + esc(t('Сохранить')) + '</button></div></div>';
+      html += '<div class="csw-card"><h4>' + esc(t('Сценарии')) + '</h4><div class="csw-scroll"><table class="csw-table"><tbody>';
+      d.scenarios.forEach(function (sc) {
+        var sim = d.simulated.indexOf(sc) !== -1;
+        html += '<tr><td class="mono">' + esc(sc) + '</td><td>' + sw('', sim, 'data-svc-sim="' + esc(sc) + '"', t('только наблюдать')) + '</td></tr>';
+      });
+      html += '</tbody></table></div></div>';
+    }
+    html += '<div class="csw-card"><h4>' + esc(t('Порты')) + '</h4><div class="csw-scroll"><table class="csw-table"><tbody>';
+    d.ports.forEach(function (p) {
+      var crit = ['ssh'].indexOf(d.id) !== -1;
+      html += '<tr><td class="num"><b>' + esc(String(p.port)) + '</b></td><td><div class="csw-seg">' + [['open', t('всем')], ['allow', t('белый список')], ['closed', t('закрыт')]].map(function (o) {
+        var dis = o[0] === 'closed' && crit;
+        return '<button data-port-state="' + o[0] + '" data-port="' + esc(String(p.port)) + '"' + (crit ? ' data-critical="1"' : '') + (p.state === o[0] ? ' class="on"' : '') + (dis ? ' disabled' : '') + '>' + esc(o[1]) + '</button>';
+      }).join('') + '</div></td></tr>';
+    });
+    html += '</tbody></table></div></div>';
+    if (d.fail2ban) {
+      var f = d.fail2ban;
+      html += '<div class="csw-card"><h4>fail2ban</h4><div class="csw-muted" style="margin-bottom:8px">' +
+        esc(t('Jail sshd в fail2ban ловит то же, что CrowdSec, и банит отдельно от него. Когда firewall-баунсер работает, fail2ban для SSH можно выключить.')) + '</div><div class="csw-bar">' +
+        (f.disabled_by_plugin ? tag(null, t('jail sshd выключен плагином')) : tag(f.enabled, f.enabled ? t('jail sshd работает') : t('jail sshd не работает'))) +
+        (f.enabled ? '<span class="csw-muted">' + esc(t('банов сейчас: {n}, всего: {m}', { n: fmtNum(f.banned), m: fmtNum(f.total) })) + '</span>' : '') + '<span class="grow"></span>' +
+        (f.disabled_by_plugin ? '<button class="csw-btn" data-f2b="1">' + esc(t('Вернуть fail2ban')) + '</button>' :
+          f.enabled ? '<button class="csw-btn" data-f2b="0">' + esc(t('Выключить jail sshd')) + '</button>' : '') + '</div></div>';
+    }
+    $('#csw-svc-body').html(html);
+  }
+
   // ---------------------------------------------------------------- служебные порты
 
   function loadPorts() {
@@ -1366,7 +1623,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   }
 
   function savePort(port, st) {
-    return busy(api('restrict_set', { port: port, state: st })).then(done).then(loadPorts, loadPorts);
+    var after = function () { return visibleSub('services') ? loadService(true) : loadPorts(); };
+    return busy(api('restrict_set', { port: port, state: st })).then(done).then(after, after);
   }
 
   // ---------------------------------------------------------------- сайты
@@ -2046,6 +2304,13 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       return { pts: state.traffic.series || [], step: state.traffic.step, keys: chartClasses(),
                color: function (k) { return 'var(--c-' + k + ')'; }, label: function (k) { return t(CLS_NAMES[k]); } };
     }
+    if ((name === 'svc-fail' || name === 'svc-alerts') && state.svcChart && state.svcChart[name]) {
+      var hourly = state.svcChart[name], now = Math.floor(Date.now() / 3600000) * 3600;
+      var k = name === 'svc-fail' ? 'fail' : 'alerts';
+      return { pts: hourly.map(function (v, i) { var o = { t: now - (hourly.length - 1 - i) * 3600 }; o[k] = v; return o; }), step: 3600, keys: [k],
+               color: function () { return name === 'svc-fail' ? 'var(--st-bad)' : 'var(--st-warn)'; },
+               label: function () { return name === 'svc-fail' ? t('Неудачные входы') : t('Атаки'); } };
+    }
     if (name === 'attacks' && state.dash) {
       return { pts: state.dash.series || [], step: state.dash.step, keys: ['waf', 'logs', 'manual'],
                color: function (k) { return COLORS_ATTACK[k]; }, label: function (k) { return t(ATTACK_NAMES[k]); } };
@@ -2262,6 +2527,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       var newBans = prev.local_bans != null && d.local_bans !== prev.local_bans;
       if ((newAlert || newBans) && visibleSub('status', 'overview')) loadDash();
       if (newAlert && visibleSub('attacks')) api('alerts_list', { limit: 300 }, true).then(function (r) { state.alerts = r.data || []; renderAlerts(); }, function () {});
+      if ((newAlert || newBans) && visibleSub('services') && state.svcId && !visibleSub('services', 'overview')) loadService(true);
       if (newBans && visibleSub('protect', 'bans')) api('decisions_list', {}, true).then(function (r) { state.decisions = r.data || []; renderDecisions(); }, function () {});
       // трафик за 24 часа идёт вживую: раз в два тика (6 с) сервер дочитывает логи
       state.liveTick = (state.liveTick || 0) + 1;
@@ -2272,6 +2538,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       if (Date.now() - state.lastFull > FULL_MS) {
         state.lastFull = Date.now();
         if (visibleSub('status', 'overview')) { loadStatus(); loadDash(); }
+        if (visibleSub('services', 'overview')) loadServices(true);
+        else if (visibleSub('services') && state.svcView === 'logins') loadLogins(true);
         if (visibleSub('protect', 'sites')) api('sites_list', {}, true).then(function (r) { state.sites = r.data; renderSites(); }, function () {});
       }
     }, function () {}).then(function () { state.liveBusy = false; });
@@ -2362,6 +2630,40 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     busy(api('appsec_rule_mode', { item: name, mode: $(this).val() })).then(done).then(function () { return loadRules(null); }).then(renderHub, renderHub);
   });
 
+  $root.on('click', '[data-svc-go]', function (e) {
+    if ($(e.target).closest('.csw-ipl, button').length) return;
+    showSub('services', $(this).attr('data-svc-go'));
+  });
+  $root.on('click', '#csw-svc-view button', function () {
+    state.svcView = $(this).data('view');
+    renderService();
+    if (state.svcView === 'logins') loadLogins();
+  });
+  $root.on('click', '#csw-login-status button', function () { state.loginStatus = $(this).data('st'); loadLogins(); });
+  $root.on('keydown', '#csw-login-q', function (e) { if (e.key === 'Enter') { state.loginQ = this.value; loadLogins(); } });
+  $root.on('click', '[data-svc-fix]', function () {
+    busy(api('service_fix', { service: $(this).attr('data-svc'), fix: $(this).attr('data-svc-fix') })).then(done).then(function () { loadService(); }, function () {});
+  });
+  $root.on('click', '[data-login-ban]', function () {
+    var ip = $(this).attr('data-login-ban');
+    busy(api('decision_add', { ip: ip, duration: '24h', reason: t('ручной бан со вкладки «Службы»') })).then(done).then(function () { loadStatus(); }, function () {});
+  });
+  $root.on('click', '[data-svc-unban]', function () {
+    busy(api('decision_delete', { id: $(this).attr('data-svc-unban') })).then(done).then(function () { loadService(true); loadStatus(); }, function () {});
+  });
+  $root.on('click', '#csw-svc-ban-save', function () {
+    busy(api('service_ban_set', { service: state.svcId, duration: $('#csw-svc-ban').val().trim() })).then(done).then(function () { loadService(true); }, function () {});
+  });
+  $root.on('change', '[data-svc-sim]', function () {
+    busy(api('scenario_simulation', { item: $(this).attr('data-svc-sim'), on: this.checked ? 1 : 0 })).then(done).then(function () { loadService(true); }, function () { loadService(true); });
+  });
+  $root.on('click', '[data-f2b]', function () {
+    var on = $(this).attr('data-f2b') === '1';
+    var go = function () { busy(api('fail2ban_set', { enabled: on ? 1 : 0 })).then(done).then(function () { loadService(true); }, function () {}); };
+    if (on) { go(); return; }
+    layer.confirm(t('Выключить jail sshd в fail2ban? Его текущие баны снимутся, SSH дальше охраняет CrowdSec через firewall-баунсер. Вернуть можно здесь же.'),
+      { title: 'fail2ban', btn: [t('Выключить'), t('Отмена')], closeBtn: 2 }, function (idx) { layer.close(idx); go(); });
+  });
   $root.on('click', '[data-port-state]', function () {
     var $b = $(this), port = $b.attr('data-port'), st = $b.attr('data-port-state');
     if ($b.hasClass('on') || $b.prop('disabled')) return;
