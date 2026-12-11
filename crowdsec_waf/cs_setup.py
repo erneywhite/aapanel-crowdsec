@@ -1,0 +1,304 @@
+# coding: utf-8
+"""Установка и настройка CrowdSec для плагина. Запускается фоновой задачей:
+    python3 cs_setup.py setup
+
+Каждый шаг можно повторять: что уже сделано, пропускается. Порядок:
+  1. репозиторий packagecloud (ключ проверяется по зашитому отпечатку) и pin поверх ESM Ubuntu
+  2. apt install crowdsec (или обновление старой версии из ESM)
+  3. коллекции хаба, чтение логов сайтов aaPanel, белый список
+  4. AppSec по настройкам плагина
+  5. регистрация баунсера, Lua-библиотеки, конфиг nginx (nginx -t, при ошибке откат)
+Сайты здесь не включаются: защиту каждого сайта пользователь включает сам.
+"""
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import cs_core as core  # noqa: E402
+import cs_nginx as nginx  # noqa: E402
+from cs_i18n import _  # noqa: E402
+
+KEY_URL = 'https://packagecloud.io/crowdsec/crowdsec/gpgkey'
+# Отпечаток ключа packagecloud для crowdsec/crowdsec (rsa4096, 2021-06-09). Ключ скачивается
+# по HTTPS, но доверяем ему только при совпадении отпечатка.
+KEY_FPR = '6A89E3C2303A901A889971D3376ED5326E93CD0C'
+KEYRING = '/etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.gpg'
+SOURCE_LIST = '/etc/apt/sources.list.d/crowdsec_crowdsec.list'
+SOURCE_LINE = 'deb [signed-by=%s] https://packagecloud.io/crowdsec/crowdsec/any/ any main\n' % KEYRING
+PIN_FILE = '/etc/apt/preferences.d/crowdsec'
+# ESM-репозиторий Ubuntu идёт с приоритетом 510 и без pin перебивает packagecloud (500)
+PIN_TEXT = ('# aaPanel CrowdSec WAF: the Ubuntu ESM repository (priority 510) ships the old 1.4.6\n'
+            'Package: crowdsec*\nPin: origin packagecloud.io\nPin-Priority: 900\n')
+
+ACQUIS_FILE = '/etc/crowdsec/acquis.d/aapanel.yaml'
+ACQUIS_TEXT = '''# aaPanel CrowdSec WAF: access logs of aaPanel sites
+source: file
+filenames:
+  - /www/wwwlogs/*.log
+exclude_regexps:
+  - '\\.error\\.log$'
+labels:
+  type: nginx
+'''
+APPSEC_ACQUIS = '/etc/crowdsec/acquis.d/aapanel-appsec.yaml'
+BASE_COLLECTIONS = ['crowdsecurity/linux', 'crowdsecurity/sshd', 'crowdsecurity/nginx',
+                    'crowdsecurity/base-http-scenarios', 'crowdsecurity/http-cve',
+                    'crowdsecurity/whitelist-good-actors']
+APPSEC_COLLECTIONS = ['crowdsecurity/appsec-virtual-patching', 'crowdsecurity/appsec-generic-rules']
+CRS_COLLECTION = 'crowdsecurity/appsec-crs'
+APT_OPTS = ['-o', 'DPkg::Lock::Timeout=300', '-o', 'Dpkg::Options::=--force-confold']
+
+
+class StepError(Exception):
+    pass
+
+
+def say(text):
+    print(time.strftime('[%H:%M:%S] ') + text, flush=True)
+
+
+def sh(cmd, timeout=600, check=True):
+    """Команда с выводом прямо в лог задачи."""
+    print('$ ' + ' '.join(cmd), flush=True)
+    env = dict(os.environ)
+    env.update(core.ENV)
+    try:
+        p = subprocess.run(cmd, stdin=subprocess.DEVNULL, timeout=timeout, env=env)
+    except subprocess.TimeoutExpired:
+        raise StepError(_('Команда не уложилась в %d с', timeout))
+    if check and p.returncode != 0:
+        raise StepError(_('Команда завершилась с кодом %d', p.returncode))
+    return p.returncode
+
+
+def appsec_acquis_text(crs):
+    configs = ['crowdsecurity/appsec-default'] + (['crowdsecurity/crs'] if crs else [])
+    return ('# aaPanel CrowdSec WAF: AppSec component, the nginx bouncer forwards requests here\n'
+            'source: appsec\nlisten_addr: 127.0.0.1:7422\nappsec_configs:\n'
+            + ''.join('  - %s\n' % c for c in configs)
+            + 'labels:\n  type: appsec\n')
+
+
+# ---------------------------------------------------------------- шаги
+
+def key_fingerprint(path):
+    code, out, err = core.run(['gpg', '--show-keys', '--with-colons', path], timeout=30)
+    if code != 0:
+        raise StepError('gpg: ' + (err or out).strip()[-300:])
+    for line in out.splitlines():
+        if line.startswith('fpr:'):
+            return line.split(':')[9]
+    return ''
+
+
+def ensure_repo():
+    if os.path.exists(KEYRING) and core.read(SOURCE_LIST).strip() == SOURCE_LINE.strip():
+        if key_fingerprint(KEYRING) == KEY_FPR:
+            say(_('Репозиторий CrowdSec уже подключён'))
+            return
+    say(_('Подключаю репозиторий packagecloud.io/crowdsec'))
+    with tempfile.TemporaryDirectory() as tmp:
+        asc = os.path.join(tmp, 'key.asc')
+        with urllib.request.urlopen(KEY_URL, timeout=30) as r, open(asc, 'wb') as f:
+            f.write(r.read(256 * 1024))
+        got = key_fingerprint(asc)
+        if got != KEY_FPR:
+            raise StepError(_('Отпечаток ключа не совпал: ждали %s, пришёл %s. Репозиторий не подключён.', KEY_FPR, got or '-'))
+        say(_('Отпечаток ключа совпал: %s', KEY_FPR))
+        os.makedirs(os.path.dirname(KEYRING), mode=0o755, exist_ok=True)
+        gpg = os.path.join(tmp, 'key.gpg')
+        sh(['gpg', '--batch', '--yes', '--dearmor', '-o', gpg, asc], 60)
+        os.chmod(gpg, 0o644)
+        os.replace(gpg, KEYRING)
+    core.write_atomic(SOURCE_LIST, SOURCE_LINE)
+
+
+def ensure_pin():
+    if core.read(PIN_FILE) != PIN_TEXT:
+        core.write_atomic(PIN_FILE, PIN_TEXT)
+
+
+def ensure_crowdsec():
+    ver = core.version()
+    if ver and ver >= core.MIN_VERSION:
+        say(_('CrowdSec %s уже установлен', '.'.join(map(str, ver))))
+        return
+    ensure_repo()
+    ensure_pin()
+    # списки обновляем только для нашего репозитория: так быстрее и чужие сломанные репозитории не мешают
+    sh(['apt-get', 'update', '-o', 'Dir::Etc::sourcelist=' + SOURCE_LIST,
+        '-o', 'Dir::Etc::sourceparts=-', '-o', 'APT::Get::List-Cleanup=0'], 300)
+    say(_('Устанавливаю CrowdSec'))
+    sh(['apt-get', 'install', '-y'] + APT_OPTS + ['crowdsec'], 900)
+    ver = core.version()
+    if not ver or ver < core.MIN_VERSION:
+        raise StepError(_('После установки версия CrowdSec %s, нужна не ниже %s',
+                          '.'.join(map(str, ver or ())) or '-', '.'.join(map(str, core.MIN_VERSION))))
+
+
+def wait_lapi(seconds=90):
+    for __ in range(seconds // 3):
+        if core.lapi_ok():
+            return
+        time.sleep(3)
+    raise StepError(_('Local API CrowdSec не отвечает. Посмотрите /var/log/crowdsec.log'))
+
+
+def installed_names(kind):
+    try:
+        return {i['name'] for i in core.hub_items(kind)}
+    except core.CsError:
+        return set()
+
+
+def ensure_collections(names):
+    have = installed_names('collections')
+    missing = [n for n in names if n not in have]
+    if missing:
+        sh([core.CSCLI, 'collections', 'install'] + missing, 300)
+    return bool(missing)
+
+
+def ensure_file(path, text):
+    if core.read(path) == text:
+        return False
+    core.write_atomic(path, text)
+    return True
+
+
+def configure_appsec(settings):
+    changed = False
+    if settings.get('appsec'):
+        changed |= ensure_collections(APPSEC_COLLECTIONS + ([CRS_COLLECTION] if settings.get('crs') else []))
+        changed |= ensure_file(APPSEC_ACQUIS, appsec_acquis_text(settings.get('crs')))
+    elif os.path.exists(APPSEC_ACQUIS):
+        os.remove(APPSEC_ACQUIS)
+        changed = True
+    return changed
+
+
+def ensure_bouncer(appsec_url):
+    conf = nginx.bouncer_conf()
+    key = conf.get('API_KEY', '')
+    registered = set()
+    try:
+        registered = {b.get('name') for b in core.cscli_json(['bouncers', 'list']) or []}
+    except core.CsError:
+        pass
+    if not key or nginx.BOUNCER_NAME not in registered:
+        if nginx.BOUNCER_NAME in registered:
+            sh([core.CSCLI, 'bouncers', 'delete', nginx.BOUNCER_NAME], 60)
+        say(_('Регистрирую баунсер %s', nginx.BOUNCER_NAME))
+        key = core.cscli(['bouncers', 'add', nginx.BOUNCER_NAME, '-o', 'raw']).strip()
+        if not key or '\n' in key:
+            raise StepError(_('cscli не выдал ключ баунсера'))
+    text = nginx.render_bouncer_conf(key, appsec_url)
+    if core.read(nginx.BOUNCER_CONF) != text:
+        os.makedirs(os.path.dirname(nginx.BOUNCER_CONF), exist_ok=True)
+        core.write_atomic(nginx.BOUNCER_CONF, text, 0o600)
+        return True
+    return False
+
+
+def connect_nginx(settings):
+    """Баунсер, библиотеки и http-конфиг. Возвращает True, если nginx перезагружен."""
+    lua = nginx.lua_status()
+    if not lua['nginx']:
+        say(_('nginx aaPanel не найден, баунсер не подключаю'))
+        return False
+    if not lua['lua']:
+        say(_('В nginx нет модуля Lua: баунсер не подключаю. CrowdSec будет только находить атаки. '
+              'Как добавить Lua, написано в README плагина.'))
+        return False
+    changed = ensure_bouncer(nginx.APPSEC_URL if settings.get('appsec') else '')
+    say(_('Копирую Lua-библиотеки в %s', nginx.LUA_HOME))
+    nginx.deploy_lua(core.PLUGIN_DIR)
+    http = nginx.render_http_conf()
+    if core.read(nginx.HTTP_CONF) != http or changed:
+        say(_('Подключаю баунсер к nginx: nginx -t и перезагрузка'))
+        nginx.apply({nginx.HTTP_CONF: http})
+        return True
+    # библиотеки могли обновиться вместе с плагином: перечитываем их перезагрузкой
+    nginx.reload_nginx()
+    return True
+
+
+def setup():
+    os.makedirs(core.DATA_DIR, mode=0o700, exist_ok=True)
+    settings = core.load_settings()
+    ensure_crowdsec()
+    sh(['systemctl', 'enable', '--now', 'crowdsec'], 120)
+    wait_lapi()
+    say(_('Обновляю индекс хаба'))
+    sh([core.CSCLI, 'hub', 'update'], 300, check=False)
+    ensure_collections(BASE_COLLECTIONS)
+    ensure_file(ACQUIS_FILE, ACQUIS_TEXT)
+    core.ensure_allowlist()
+    configure_appsec(settings)
+    say(_('Перезапускаю CrowdSec с новыми настройками'))
+    sh(['systemctl', 'restart', 'crowdsec'], 180)
+    wait_lapi()
+    connect_nginx(settings)
+    say(_('Готово. Защиту сайтов включайте на вкладке «Сайты».'))
+
+
+def apply_appsec():
+    """После переключения AppSec в окне: коллекции, acquis, перезапуск, конфиг баунсера."""
+    settings = core.load_settings()
+    configure_appsec(settings)
+    sh(['systemctl', 'restart', 'crowdsec'], 180)
+    wait_lapi()
+    if os.path.exists(nginx.HTTP_CONF):
+        if ensure_bouncer(nginx.APPSEC_URL if settings.get('appsec') else ''):
+            nginx.reload_nginx()
+    say(_('AppSec включён') if settings.get('appsec') else _('AppSec выключен'))
+
+
+def uninstall():
+    """При удалении плагина: убрать баунсер из nginx и его регистрацию. Сам CrowdSec остаётся:
+    им могут пользоваться и без плагина, а удалить пакет можно одной командой apt."""
+    import shutil
+    if nginx.nginx_installed():
+        changes = {nginx.site_conf_path(s): None for s in nginx.protected_sites()}
+        changes[nginx.HTTP_CONF] = None
+        try:
+            nginx.apply(changes)
+        except core.CsError as e:
+            # nginx -t не прошёл и до нас: удаляем свои файлы всё равно, иначе после удаления
+            # Lua-библиотек они точно сломали бы nginx
+            say(str(e))
+            for path in changes:
+                if os.path.exists(path):
+                    os.remove(path)
+    if core.installed():
+        core.run([core.CSCLI, 'bouncers', 'delete', nginx.BOUNCER_NAME], 60)
+    for path in (nginx.BOUNCER_CONF,):
+        if os.path.exists(path):
+            os.remove(path)
+    shutil.rmtree(nginx.LUA_HOME, ignore_errors=True)
+    say(_('Плагин отключён от nginx. CrowdSec остался установлен.'))
+
+
+def main(argv):
+    kind = argv[1] if len(argv) > 1 else ''
+    steps = {'setup': setup, 'appsec': apply_appsec, 'uninstall': uninstall}
+    if kind not in steps:
+        print('usage: cs_setup.py setup|appsec')
+        return 2
+    try:
+        steps[kind]()
+    except (StepError, core.CsError) as e:
+        say(_('Ошибка: %s', e))
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

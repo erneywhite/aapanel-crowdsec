@@ -1,0 +1,15 @@
+{
+	"title": "CrowdSec WAF",
+	"tip": "lib",
+	"name": "crowdsec_waf",
+	"type": "plugin",
+	"ps": "Free WAF for aaPanel sites: CrowdSec, nginx Lua bouncer and AppSec (OWASP CRS, virtual patching), bans, attacks, allowlist",
+	"versions": "0.1.0",
+	"shell": "install.sh",
+	"checks": "/www/server/panel/plugin/crowdsec_waf/crowdsec_waf_main.py",
+	"author": "Erney White",
+	"home": "https://github.com/erneywhite/aapanel-crowdsec",
+	"date": "2026-12-11",
+	"default": false,
+	"display": 0
+}

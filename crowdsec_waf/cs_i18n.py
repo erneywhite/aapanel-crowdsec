@@ -1,0 +1,110 @@
+# coding: utf-8
+"""Перевод сообщений бэкенда CrowdSec WAF.
+
+Исходный язык — русский: в коде строки пишутся по-русски и оборачиваются в _(). Если панель
+на русском, строка возвращается как есть, при любом другом языке — английский вариант из EN.
+tests/test_i18n.py проверяет, что у каждой строки из _() в коде есть английский вариант.
+"""
+import json
+import os
+import time
+
+SETTINGS = '/www/server/panel/BTPanel/languages/settings.json'
+_cache = {'lang': None, 'at': 0}
+
+
+def current():
+    """ru или en. Язык панели берём так же, как сама панель (public.get_set_language),
+    а не из config.json: там остаётся язык установки. CSW_LANG переопределяет (для тестов)."""
+    forced = os.environ.get('CSW_LANG')
+    if forced:
+        return 'ru' if forced.startswith('ru') else 'en'
+    now = time.time()
+    if _cache['lang'] and now - _cache['at'] < 5:
+        return _cache['lang']
+    lang = 'en'
+    try:
+        with open(SETTINGS, encoding='utf-8') as f:
+            lang = 'ru' if str(json.load(f).get('default', '')).startswith('ru') else 'en'
+    except (OSError, ValueError, AttributeError):
+        pass
+    _cache.update(lang=lang, at=now)
+    return lang
+
+
+def _(text, *args):
+    if current() != 'ru':
+        text = EN.get(text, text)
+    return text % args if args else text
+
+
+# Русский → английский. Ключ — строка ровно как в _() в коде.
+EN = {
+    # cs_core
+    'CrowdSec не установлен': 'CrowdSec is not installed',
+    'cscli вернул не JSON: %s': 'cscli did not return JSON: %s',
+    'Укажите IP-адрес или подсеть': 'Enter an IP address or a subnet',
+    'Слишком широкая подсеть: %s': 'The subnet is too wide: %s',
+    'Неверный IP-адрес или подсеть: %s': 'Invalid IP address or subnet: %s',
+    'Срок: число и m, h или d, например 4h или 7d': 'Duration: a number and m, h or d, for example 4h or 7d',
+    'Срок должен быть больше нуля': 'The duration must be greater than zero',
+    'Срок не больше года': 'The duration cannot exceed one year',
+    'Слишком длинный текст (до %d символов)': 'The text is too long (up to %d characters)',
+    'В тексте есть управляющие символы': 'The text contains control characters',
+    'Неизвестный тип элемента хаба': 'Unknown hub item type',
+    'Неверное имя элемента хаба: %s': 'Invalid hub item name: %s',
+    'Неверный id задачи': 'Invalid job id',
+    'Задача не найдена': 'Job not found',
+    'Уже выполняется задача %s': 'Job %s is already running',
+    'Не удалось запустить задачу: %s': 'Could not start the job: %s',
+    # cs_nginx
+    'nginx не перезагрузился: %s': 'nginx did not reload: %s',
+    'Неверное имя сайта: %s': 'Invalid site name: %s',
+    'Сайт не найден: %s': 'Site not found: %s',
+    'nginx -t не проходит ещё до изменений, сначала исправьте конфиг: %s':
+        'nginx -t fails even before the changes, fix the configuration first: %s',
+    'nginx -t не прошёл, изменения отменены: %s': 'nginx -t failed, the changes were rolled back: %s',
+    'Сначала подключите CrowdSec к nginx (вкладка «Статус»)': 'Connect CrowdSec to nginx first (the Status tab)',
+    # cs_setup
+    'Команда не уложилась в %d с': 'The command did not finish in %d s',
+    'Команда завершилась с кодом %d': 'The command exited with code %d',
+    'Репозиторий CrowdSec уже подключён': 'The CrowdSec repository is already set up',
+    'Подключаю репозиторий packagecloud.io/crowdsec': 'Adding the packagecloud.io/crowdsec repository',
+    'Отпечаток ключа не совпал: ждали %s, пришёл %s. Репозиторий не подключён.':
+        'The key fingerprint does not match: expected %s, got %s. The repository was not added.',
+    'Отпечаток ключа совпал: %s': 'The key fingerprint matches: %s',
+    'CrowdSec %s уже установлен': 'CrowdSec %s is already installed',
+    'Устанавливаю CrowdSec': 'Installing CrowdSec',
+    'После установки версия CrowdSec %s, нужна не ниже %s': 'CrowdSec %s is installed, but at least %s is required',
+    'Local API CrowdSec не отвечает. Посмотрите /var/log/crowdsec.log': 'The CrowdSec Local API does not respond. Check /var/log/crowdsec.log',
+    'Регистрирую баунсер %s': 'Registering the %s bouncer',
+    'cscli не выдал ключ баунсера': 'cscli did not return a bouncer key',
+    'nginx aaPanel не найден, баунсер не подключаю': 'aaPanel nginx not found, the bouncer is not connected',
+    'В nginx нет модуля Lua: баунсер не подключаю. CrowdSec будет только находить атаки. Как добавить Lua, написано в README плагина.':
+        'nginx has no Lua module, so the bouncer is not connected. CrowdSec will only detect attacks. The plugin README explains how to add Lua.',
+    'Копирую Lua-библиотеки в %s': 'Copying the Lua libraries to %s',
+    'Подключаю баунсер к nginx: nginx -t и перезагрузка': 'Connecting the bouncer to nginx: nginx -t and reload',
+    'Обновляю индекс хаба': 'Updating the hub index',
+    'Перезапускаю CrowdSec с новыми настройками': 'Restarting CrowdSec with the new settings',
+    'Готово. Защиту сайтов включайте на вкладке «Сайты».': 'Done. Turn on protection for sites on the Sites tab.',
+    'AppSec включён': 'AppSec is on',
+    'AppSec выключен': 'AppSec is off',
+    'Плагин отключён от nginx. CrowdSec остался установлен.': 'The plugin is disconnected from nginx. CrowdSec stays installed.',
+    'Ошибка: %s': 'Error: %s',
+    # crowdsec_waf_main
+    'Защита сайта %s выключена': 'Protection for %s is off',
+    'Сайт %s защищён': '%s is protected',
+    'Баунсер отключён от nginx, сайты работают без проверки': 'The bouncer is disconnected from nginx, sites run without checks',
+    'Это ваш текущий IP: так вы закроете себе доступ к сайтам': 'This is your current IP: you would lock yourself out of the sites',
+    '%s заблокирован на %s': '%s is banned for %s',
+    'Неверный id решения': 'Invalid decision id',
+    'Блокировка снята': 'Ban removed',
+    'Все блокировки %s сняты': 'All bans for %s removed',
+    'Неверный id атаки': 'Invalid attack id',
+    'Готово, но CrowdSec не перечитал настройки: %s': 'Done, but CrowdSec did not reload its settings: %s',
+    'Готово: %s': 'Done: %s',
+    'Хаб обновлён': 'Hub updated',
+    '%s в белом списке': '%s is in the allowlist',
+    '%s убран из белого списка': '%s removed from the allowlist',
+    'Неизвестный журнал': 'Unknown log',
+}

@@ -1,0 +1,6 @@
+*.sh text eol=lf
+*.py text eol=lf
+*.lua text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.yaml text eol=lf
