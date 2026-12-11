@@ -27,11 +27,16 @@ TABLES = (('ip', 'crowdsec'), ('ip6', 'crowdsec6'))
 HOOKS_RE = r'^nftables_hooks:[ \t]*\n((?:[ \t]+-[ \t]*\S+[ \t]*(?:\n|$))+)'
 
 
+PACKAGES = (PACKAGE, 'crowdsec-firewall-bouncer-iptables')
+
+
 def installed():
-    code, out, __ = core.run(['dpkg-query', '-W', '-f', '${Status} ${Version}', PACKAGE], 20)
-    if code != 0 or 'install ok installed' not in out:
-        return None
-    return out.split()[-1]
+    """Версия firewall-баунсера: свой пакет nftables или вариант iptables, поставленный вручную."""
+    for pkg in PACKAGES:
+        code, out, __ = core.run(['dpkg-query', '-W', '-f', '${Status} ${Version}', pkg], 20)
+        if code == 0 and 'install ok installed' in out:
+            return out.split()[-1]
+    return None
 
 
 def read_hooks(text):

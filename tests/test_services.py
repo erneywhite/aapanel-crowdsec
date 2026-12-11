@@ -146,5 +146,15 @@ class Dedupe(unittest.TestCase):
         self.assertEqual(st.duplicate_sources({'/var/log/messages', '/var/log/syslog'}, t), [])
 
 
+class Configured(unittest.TestCase):
+
+    def test_configured(self):
+        pats = ['/var/log/syslog', '/www/server/data/*.err', '/var/log/auth.log']
+        self.assertTrue(sv.configured(['/var/log/auth.log'], pats))
+        self.assertTrue(sv.configured(['/www/server/data/*.err'], pats))
+        self.assertTrue(sv.configured(['/var/log/mail.log', '/var/log/syslog'], pats))
+        self.assertFalse(sv.configured(['/var/log/mail.log'], pats))
+
+
 if __name__ == '__main__':
     unittest.main()

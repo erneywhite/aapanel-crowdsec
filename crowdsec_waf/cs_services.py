@@ -320,6 +320,22 @@ def acquisition():
     return out
 
 
+def acquis_patterns():
+    """Файлы и маски из всех конфигов acquisition CrowdSec."""
+    out = []
+    for path in glob.glob('/etc/crowdsec/acquis.d/*.yaml') + ['/etc/crowdsec/acquis.yaml']:
+        text = core.read(path)
+        out += re.findall(r'^\s*-\s*(/\S+)\s*$', text, re.M)
+        out += re.findall(r'^\s*filename:\s*(/\S+)\s*$', text, re.M)
+    return out
+
+
+def configured(logs, patterns=None):
+    """Есть ли лог службы в acquisition: маска CrowdSec или маска службы совпадают с путём."""
+    patterns = acquis_patterns() if patterns is None else patterns
+    return any(fnmatch.fnmatch(l, p) or fnmatch.fnmatch(p, l) for l in logs for p in patterns)
+
+
 def log_state(svc, acq):
     reads = parsed = 0
     files = []
@@ -433,7 +449,7 @@ def chain(svc, cols=None, acq=None, firewall_active=None):
     if svc['id'] == 'panel':
         if firewall_active is None:
             import cs_firewall
-            firewall_active = cs_firewall.status().get('service') == 'active'
+            firewall_active = core.service_state(cs_firewall.SERVICE) == 'active'
         return panel_chain(firewall_active)
     cols = installed_collections() if cols is None else cols
     acq = acquisition() if acq is None else acq
@@ -447,14 +463,14 @@ def chain(svc, cols=None, acq=None, firewall_active=None):
     log = log_state(svc, acq)
     if svc['id'] == 'mysql' and not os.path.exists(MYSQL_ACQUIS):
         steps.append({'key': 'log', 'ok': False, 'text': _('CrowdSec не читает логи MySQL aaPanel'), 'fix': 'mysql_log'})
-    elif not log['files'] and svc['id'] == 'mysql':
-        # источник подключён, но MySQL с запуска CrowdSec в лог ничего не писал
+    elif not log['files'] and configured(svc['logs']):
+        # источник подключён, но с перезапуска CrowdSec в лог ничего не писали: счётчики начинаются с нуля
         steps.append({'key': 'log', 'ok': True, 'text': _('Лог подключён, новых строк пока не было')})
     elif not log['files']:
         steps.append({'key': 'log', 'ok': False, 'text': _('CrowdSec не читает %s', ', '.join(svc['logs']))})
     else:
-        ok = log['parsed'] > 0 or svc['id'] == 'mysql'
-        steps.append({'key': 'log', 'ok': ok, 'reads': log['reads'], 'parsed': log['parsed'],
+        # строки читаются: значит, источник жив. Ноль разобранных строк после перезапуска — не поломка
+        steps.append({'key': 'log', 'ok': True, 'reads': log['reads'], 'parsed': log['parsed'],
                       'text': _('Лог читается: строк %d, разобрано %d', log['reads'], log['parsed'])})
     if svc['id'] == 'mysql':
         v = mysql_verbosity()
@@ -469,7 +485,7 @@ def chain(svc, cols=None, acq=None, firewall_active=None):
                   _('Порты только для белого списка')})
     if firewall_active is None:
         import cs_firewall
-        firewall_active = cs_firewall.status().get('service') == 'active'
+        firewall_active = core.service_state(cs_firewall.SERVICE) == 'active'
     steps.append({'key': 'firewall', 'ok': firewall_active,
                   'text': _('Баны действуют на весь сервер (firewall-баунсер)') if firewall_active else
                   _('Firewall-баунсер не работает: баны по этой службе ничего не блокируют')})
@@ -614,7 +630,7 @@ def overview():
 def _overview():
     import cs_firewall
     cols, acq = installed_collections(), acquisition()
-    fw = cs_firewall.status().get('service') == 'active'
+    fw = core.service_state(cs_firewall.SERVICE) == 'active'
     alerts, decisions = load_alerts(), load_decisions()
     bans = rule_settings()
     out = []

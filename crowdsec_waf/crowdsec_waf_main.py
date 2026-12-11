@@ -375,7 +375,7 @@ class crowdsec_waf_main:
         if not enabled:
             import cs_firewall
             ssh = services.BY_ID['ssh']
-            if cs_firewall.status().get('service') != 'active':
+            if core.service_state(cs_firewall.SERVICE) != 'active':
                 return err(_('Сначала включите firewall-баунсер: без него CrowdSec не закроет SSH'))
             if not all(c in services.installed_collections() for c in ssh['collections']):
                 return err(_('Сначала поставьте коллекцию crowdsecurity/sshd'))

@@ -482,7 +482,7 @@ def uninstall():
         except core.CsError as e:
             say(str(e))
     elif cs_services.fail2ban_status('sshd') is None:
-        if cs_firewall.status().get('service') == 'active':
+        if core.service_state(cs_firewall.SERVICE) == 'active':
             say(_('fail2ban на сервере нет: SSH и дальше охраняет CrowdSec через firewall-баунсер. Если удалите и их, поставьте fail2ban (apt install fail2ban).'))
         else:
             say(_('Внимание: ни fail2ban, ни firewall-баунсера нет, перебор паролей SSH никто не блокирует. Поставьте fail2ban (apt install fail2ban) или firewall-баунсер.'))
