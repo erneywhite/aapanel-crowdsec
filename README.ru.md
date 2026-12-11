@@ -1,10 +1,10 @@
-# CrowdSec WAF для aaPanel
+# <img src="crowdsec_waf/icon.png" width="48" align="top" alt=""> CrowdSec WAF для aaPanel
+
+[![tests](https://github.com/erneywhite/aapanel-crowdsec/actions/workflows/tests.yml/badge.svg)](https://github.com/erneywhite/aapanel-crowdsec/actions/workflows/tests.yml)
 
 Бесплатный WAF-плагин для [aaPanel](https://www.aapanel.com/) на основе [CrowdSec](https://www.crowdsec.net/). Он ставит CrowdSec, подключает Lua-баунсер к nginx, который собирает aaPanel, включает AppSec (виртуальные патчи, общие правила и по желанию OWASP CRS) и даёт окно в панели, чтобы всем этим управлять. Плюс статистика трафика сайтов, где люди, боты и мониторинг посчитаны отдельно, и ежедневная ротация логов сайтов.
 
 [English version](README.md)
-
-![иконка](crowdsec_waf/icon.png)
 
 ## Что умеет
 

@@ -1,0 +1,24 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install PyYAML (checks the generated CrowdSec YAML)
+        run: pip install pyyaml
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Build plugin zip
+        run: python tools/build.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: crowdsec_waf
+          path: dist/*.zip
