@@ -4,7 +4,7 @@
 	"name": "crowdsec_waf",
 	"type": "plugin",
 	"ps": "Free WAF for aaPanel sites on CrowdSec: nginx Lua bouncer, AppSec (virtual patching, OWASP CRS), bans, attacks, allowlist, site traffic statistics and log rotation",
-	"versions": "1.0.0",
+	"versions": "1.1.0",
 	"shell": "install.sh",
 	"checks": "/www/server/panel/plugin/crowdsec_waf/crowdsec_waf_main.py",
 	"author": "Erney White",

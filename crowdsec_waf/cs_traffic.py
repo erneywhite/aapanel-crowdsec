@@ -415,7 +415,8 @@ def crowdsec_knows(ip, key, timeout=2):
     """Есть ли у CrowdSec решение на этот IP (свой бан, блоклист сообщества). None, если LAPI недоступен."""
     import json
     import urllib.request
-    req = urllib.request.Request(LAPI_URL % ip, headers={'X-Api-Key': key, 'User-Agent': 'aapanel-crowdsec-traffic'})
+    # User-Agent в формате баунсера «имя/vВерсия»: на другой формат LAPI пишет warning на каждый запрос
+    req = urllib.request.Request(LAPI_URL % ip, headers={'X-Api-Key': key, 'User-Agent': 'crowdsec-aapanel-nginx/v1'})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read() or b'null')
