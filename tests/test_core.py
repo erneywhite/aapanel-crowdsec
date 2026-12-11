@@ -1,6 +1,7 @@
 # Разбор ввода и вывода cscli без CrowdSec: python -m unittest discover -s tests
 import os
 import sys
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -118,3 +119,61 @@ class OwnAddresses(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Dashboard(unittest.TestCase):
+
+    def test_summarize(self):
+        import cs_dash as dash
+        now = 1797004800  # 16:00 UTC
+        alerts = [
+            {'created_at': '2026-12-11T15:10:00Z', 'kind': 'waf', 'scenario': 'aapanel/custom-x', 'source': {'ip': '198.51.100.1', 'cn': 'US'},
+             'decisions': [], 'events': [{'meta': [{'key': 'target_fqdn', 'value': 'a.site'}]}]},
+            {'created_at': '2026-12-11T15:40:00Z', 'kind': 'crowdsec', 'scenario': 'crowdsecurity/ssh-bf', 'source': {'ip': '198.51.100.2', 'cn': 'CN'},
+             'decisions': [{'type': 'ban'}], 'events': [{'meta': [{'key': 'datasource_path', 'value': '/var/log/auth.log'}]}]},
+            {'created_at': '2026-12-11T15:50:00Z', 'kind': 'crowdsec', 'scenario': 'crowdsecurity/http-probing', 'source': {'ip': '198.51.100.1', 'cn': 'US'},
+             'decisions': [{'type': 'ban'}], 'events': [{'meta': [{'key': 'datasource_path', 'value': '/www/wwwlogs/b.log'}]}]},
+            {'created_at': '2026-12-09T10:00:00Z', 'kind': 'cscli', 'scenario': 'old', 'source': {}},
+        ]
+        s = dash.summarize(alerts, now, {'/www/wwwlogs/b.log': 'b'}, {'a.site': 'a'})
+        self.assertEqual(len(s['series']), 24)
+        self.assertEqual(s['series'][-2], {'t': now - 3600, 'waf': 1, 'logs': 2, 'manual': 0})
+        self.assertEqual(s['totals'], {'alerts': 3, 'waf': 1, 'logs': 2, 'manual': 0, 'with_ban': 2, 'ips': 2})
+        self.assertEqual(s['countries'][0], {'key': 'US', 'n': 2})
+        self.assertEqual(s['sites'], {'a': 1, 'b': 1})
+
+    def test_orphans(self):
+        import shutil, tempfile, cs_dash as dash
+        tmp = tempfile.mkdtemp()
+        saved = (dash.EXT_DIR, dash.LOG_DIR, dash.VHOST_ROOT, dash.NGINX_CONF_DIR)
+        try:
+            dash.VHOST_ROOT = os.path.join(tmp, 'vhost')
+            dash.EXT_DIR = os.path.join(tmp, 'vhost', 'nginx', 'extension')
+            dash.LOG_DIR = os.path.join(tmp, 'logs')
+            dash.NGINX_CONF_DIR = os.path.join(tmp, 'nginxconf')
+            os.makedirs(dash.NGINX_CONF_DIR)
+            with open(os.path.join(dash.NGINX_CONF_DIR, 'nginx.conf'), 'w') as f:
+                f.write('error_log  /www/wwwlogs/nginx_error.log  crit;\n')
+            for d in ('live', 'gone'):
+                os.makedirs(os.path.join(dash.EXT_DIR, d))
+            os.makedirs(dash.LOG_DIR)
+            with open(os.path.join(tmp, 'vhost', 'nginx', 'live.conf'), 'w') as f:
+                f.write('include /www/server/panel/vhost/nginx/extension/live/*.conf;\naccess_log %s/live.log;\n' % '/www/wwwlogs')
+            old = time.time() - 30 * 86400
+            for n in ('live.log', 'live.log.1', 'gone.log', 'gone.log.2.gz', 'fresh-unknown.log', 'nginx_error.log'):
+                p = os.path.join(dash.LOG_DIR, n)
+                open(p, 'w').write('x')
+                if n != 'fresh-unknown.log':
+                    os.utime(p, (old, old))
+            o = dash.find_orphans()
+            self.assertEqual([e['name'] for e in o['extensions']], ['gone'])
+            self.assertEqual([l['name'] for l in o['logs']], ['gone.log', 'gone.log.2.gz'])
+            with self.assertRaises(core.CsError):
+                dash.remove_orphans(['live'], [])
+            with self.assertRaises(core.CsError):
+                dash.remove_orphans(['gone'], ['live.log'])
+            self.assertTrue(os.path.isdir(os.path.join(dash.EXT_DIR, 'gone')))  # проверка до удаления
+            self.assertEqual(dash.remove_orphans(['gone'], ['gone.log']), (2, 1))
+        finally:
+            dash.EXT_DIR, dash.LOG_DIR, dash.VHOST_ROOT, dash.NGINX_CONF_DIR = saved
+            shutil.rmtree(tmp)

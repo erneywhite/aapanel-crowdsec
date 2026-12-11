@@ -17,6 +17,7 @@ import cs_core as core  # noqa: E402
 import cs_nginx as nginx  # noqa: E402
 import cs_traffic as traffic  # noqa: E402
 import cs_rules as rules  # noqa: E402
+import cs_dash as dash  # noqa: E402
 from cs_i18n import _  # noqa: E402
 
 # Процесс панели живёт долго и держит модули в памяти: без reload новая версия плагина
@@ -26,6 +27,7 @@ core = importlib.reload(core)
 nginx = importlib.reload(nginx)
 traffic = importlib.reload(traffic)
 rules = importlib.reload(rules)
+dash = importlib.reload(dash)
 
 
 def ok(data=None, msg=''):
@@ -161,8 +163,62 @@ class crowdsec_waf_main:
 
     @guarded
     def sites_list(self, get):
-        return ok({'sites': nginx.list_sites(), 'connected': os.path.exists(nginx.HTTP_CONF),
+        sites = nginx.list_sites()
+        # статистика за сутки рядом с каждым сайтом: трафик из базы сборщика, атаки из сводки
+        try:
+            per = {s['site']: s for s in traffic.summary('', '24h')['sites']}
+        except Exception:
+            per = {}
+        try:
+            attacks = dash.dashboard()['sites'] if core.installed() else {}
+        except core.CsError:
+            attacks = {}
+        for s in sites:
+            t = per.get(s['site']) or {}
+            s['stats'] = {'human': t.get('human', 0), 'bot': t.get('bot', 0), 'human_ips': t.get('human_ips', 0),
+                          'attacks': attacks.get(s['site'], 0)}
+        return ok({'sites': sites, 'connected': os.path.exists(nginx.HTTP_CONF),
                    'appsec': core.load_settings().get('appsec')})
+
+    @guarded
+    def site_set_bulk(self, get):
+        """Защита всех сайтов разом: один проход nginx -t и одна перезагрузка."""
+        protect = arg_bool(get, 'protect')
+        if protect and not os.path.exists(nginx.HTTP_CONF):
+            return err(_('Сначала подключите CrowdSec к nginx (вкладка «Статус»)'))
+        changes = {}
+        for s in nginx.list_sites():
+            if protect and not s['protected']:
+                changes[nginx.site_conf_path(s['site'])] = nginx.render_site_conf(True)
+            elif not protect and s['protected']:
+                changes[nginx.site_conf_path(s['site'])] = None
+        if not changes:
+            return ok(msg=_('Ничего не изменилось'))
+        nginx.apply(changes)
+        return ok(msg=_('Защита включена на сайтах: %d', len(changes)) if protect
+                  else _('Защита снята с сайтов: %d', len(changes)))
+
+    # ------------------------------------------------------------ сводка и опрос
+
+    @guarded
+    def dashboard(self, get):
+        return ok(dash.dashboard())
+
+    @guarded
+    def live(self, get):
+        return ok(dash.live())
+
+    @guarded
+    def orphans_list(self, get):
+        return ok(dash.find_orphans())
+
+    @guarded
+    def orphans_remove(self, get):
+        data = self._json_arg(get, 'items')
+        ext = [str(x) for x in data.get('extensions') or []][:200]
+        logs = [str(x) for x in data.get('logs') or []][:500]
+        removed, freed = dash.remove_orphans(ext, logs)
+        return ok(msg=_('Удалено: %d, освобождено %s', removed, '%.1f MB' % (freed / 1048576.0)))
 
     # Имя сайта приходит в поле site: поле name занято роутером панели (name=crowdsec_waf)
     @guarded
@@ -208,7 +264,23 @@ class crowdsec_waf_main:
             return err(_('Это ваш текущий IP: так вы закроете себе доступ к сайтам'))
         flag = '-i' if scope == 'ip' else '-r'
         core.cscli(['decisions', 'add', flag, value, '-d', duration, '-R', reason, '-t', 'ban'])
+        dash.drop_cache()
         return ok(msg=_('%s заблокирован на %s', value, duration))
+
+    @guarded
+    def decisions_delete_many(self, get):
+        import json
+        try:
+            ids = json.loads(arg(get, 'ids', '[]'))
+        except ValueError:
+            return err(_('Неверный id решения'))
+        ids = [str(i) for i in ids if str(i).isdigit()][:500]
+        if not ids:
+            return err(_('Не выбрано ни одной блокировки'))
+        for did in ids:
+            core.cscli(['decisions', 'delete', '--id', did])
+        dash.drop_cache()
+        return ok(msg=_('Снято блокировок: %d', len(ids)))
 
     @guarded
     def decision_delete(self, get):
@@ -217,6 +289,7 @@ class crowdsec_waf_main:
             if not did.isdigit():
                 return err(_('Неверный id решения'))
             core.cscli(['decisions', 'delete', '--id', did])
+            dash.drop_cache()
             return ok(msg=_('Блокировка снята'))
         scope, value = core.check_target(arg(get, 'ip', ''))
         core.cscli(['decisions', 'delete', '-i' if scope == 'ip' else '-r', value])
