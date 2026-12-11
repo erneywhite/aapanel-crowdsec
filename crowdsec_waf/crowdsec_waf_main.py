@@ -15,6 +15,7 @@ import importlib  # noqa: E402
 import cs_i18n as i18n  # noqa: E402
 import cs_core as core  # noqa: E402
 import cs_nginx as nginx  # noqa: E402
+import cs_traffic as traffic  # noqa: E402
 from cs_i18n import _  # noqa: E402
 
 # Процесс панели живёт долго и держит модули в памяти: без reload новая версия плагина
@@ -22,6 +23,7 @@ from cs_i18n import _  # noqa: E402
 i18n = importlib.reload(i18n)
 core = importlib.reload(core)
 nginx = importlib.reload(nginx)
+traffic = importlib.reload(traffic)
 
 
 def ok(data=None, msg=''):
@@ -288,6 +290,51 @@ class crowdsec_waf_main:
         scope, value = core.check_target(arg(get, 'ip', ''))
         core.cscli(['allowlists', 'remove', core.ALLOWLIST, value])
         return ok(msg=_('%s убран из белого списка', value))
+
+    # ------------------------------------------------------------ трафик и логи
+
+    @guarded
+    def traffic_summary(self, get):
+        site = arg(get, 'site', '')
+        if site and not nginx.SITE_RE.match(site):
+            return err(_('Неверное имя сайта: %s', site))
+        period = arg(get, 'period', '24h')
+        if period not in traffic.PERIODS:
+            return err(_('Неизвестный период'))
+        data = traffic.summary(site, period)
+        data['site'] = site
+        data['period'] = period
+        return ok(data)
+
+    @guarded
+    def traffic_collect(self, get):
+        return ok({'id': core.start_job('traffic', 'traffic')})
+
+    @guarded
+    def logs_info(self, get):
+        data = traffic.logs_overview()
+        data['settings'] = core.load_settings()
+        return ok(data)
+
+    @guarded
+    def rotation_set(self, get):
+        enabled = arg_bool(get, 'enabled')
+        try:
+            keep = int(arg(get, 'keep', 14))
+        except ValueError:
+            return err(_('Неверный срок хранения'))
+        if keep not in traffic.KEEP_CHOICES:
+            return err(_('Неверный срок хранения'))
+        traffic.set_rotation(enabled, keep)
+        settings = core.load_settings()
+        settings['rotation'] = enabled
+        settings['rotation_keep'] = keep
+        core.save_settings(settings)
+        return ok(msg=_('Ротация включена: логи хранятся %d дней', keep) if enabled else _('Ротация логов выключена'))
+
+    @guarded
+    def rotation_run(self, get):
+        return ok({'id': core.start_job('rotate', 'rotate')})
 
     # ------------------------------------------------------------ журнал
 

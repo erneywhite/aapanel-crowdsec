@@ -91,6 +91,31 @@
 .csw-kv{display:grid;grid-template-columns:150px 1fr;gap:4px 12px}
 .csw-kv .k{color:var(--a-muted)}
 .csw-dlg{padding:16px 20px;font-size:13px;line-height:1.6}
+/* Трафик: цвета классов проверены валидатором палитры (светлая и тёмная тема отдельно) */
+.csw{--c-human:#257de0;--c-bot:#f47230;--c-service:#00b894}
+html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
+.csw-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-bottom:12px}
+.csw-tile{border:1px solid var(--a-border);border-radius:6px;padding:8px 12px}
+.csw-tile .lbl{color:var(--a-muted);font-size:12px;display:flex;align-items:center;gap:6px}
+.csw-tile .num{font-size:20px;font-weight:600;color:var(--a-text-strong);line-height:1.3}
+.csw-tile .sub{color:var(--a-muted);font-size:12px}
+.csw-key{display:inline-block;width:10px;height:10px;border-radius:2px;flex:none}
+.csw-chart{position:relative;border:1px solid var(--a-border);border-radius:6px;padding:8px 10px 4px;margin-bottom:12px}
+.csw-chart svg{display:block;width:100%;height:180px;overflow:visible}
+.csw-chart .csw-legend .grow{flex:1}
+.csw-grid2 .wide{grid-column:1/-1}
+.csw-chart .grid{stroke:var(--a-border);stroke-width:1}
+.csw-chart .axis{fill:var(--a-muted);font-size:11px}
+.csw-chart .hit{fill:transparent;cursor:default}
+.csw-chart .hit:hover{fill:var(--a-text);fill-opacity:.06}
+.csw-legend{display:flex;gap:14px;font-size:12px;color:var(--a-muted);margin-bottom:4px}
+.csw-legend span{display:inline-flex;align-items:center;gap:5px}
+.csw-tip{position:absolute;pointer-events:none;background:var(--a-bg);border:1px solid var(--a-border);border-radius:4px;
+  padding:6px 9px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.12);white-space:nowrap;display:none;z-index:2}
+.csw-tip .row{display:flex;align-items:center;gap:6px}
+.csw-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px}
+.csw-grid2 h4{margin:0 0 6px;font-size:13px}
+.csw-bar-in{height:4px;border-radius:2px;background:var(--c-human);opacity:.5;margin-top:3px}
 </style>
 
 <div class="csw" id="csw">
@@ -99,6 +124,7 @@
   <div class="csw-tabs">
     <button class="csw-tab on" data-tab="status">Статус</button>
     <button class="csw-tab" data-tab="sites">Сайты</button>
+    <button class="csw-tab" data-tab="traffic">Трафик</button>
     <button class="csw-tab" data-tab="decisions">Блокировки<span class="cnt" id="csw-dec-cnt" style="display:none"></span></button>
     <button class="csw-tab" data-tab="alerts">Атаки</button>
     <button class="csw-tab" data-tab="allow">Белый список</button>
@@ -125,6 +151,22 @@
       <span class="csw-muted" id="csw-sites-sum"></span>
     </div>
     <div id="csw-sites"><div class="csw-empty">Загрузка…</div></div>
+  </div>
+
+  <div class="csw-pane" data-pane="traffic">
+    <div class="csw-bar">
+      <select class="csw-input" id="csw-tr-site" style="width:auto;max-width:260px"><option value="">Все сайты</option></select>
+      <div class="csw-seg" id="csw-tr-period">
+        <button class="on" data-period="24h">24 часа</button>
+        <button data-period="7d">7 дней</button>
+        <button data-period="30d">30 дней</button>
+      </div>
+      <span class="grow"></span>
+      <span class="csw-muted" id="csw-tr-at"></span>
+      <button class="csw-btn" data-act="traffic-collect">Собрать сейчас</button>
+    </div>
+    <div id="csw-traffic"><div class="csw-empty">Загрузка…</div></div>
+    <div class="csw-section" id="csw-logs-box"></div>
   </div>
 
   <div class="csw-pane" data-pane="decisions">
@@ -209,10 +251,10 @@
   var $root = $('#csw');
   var PLUGIN = 'crowdsec_waf';
 
-  // Окно постоянного размера: по 40px от краёв экрана, ширина до 1200px.
+  // Окно почти на весь экран: по 24px от краёв, ширина до 1800px (данных много, таблицы широкие).
   // layer после вставки сам центрирует окно и перетирает top, поэтому раскладку повторяем
   // несколько раз в первую секунду. Постоянно не следим: окно должно перетаскиваться.
-  var MARGIN = 40, MAX_WIDTH = 1200, MIN_HEIGHT = 420;
+  var MARGIN = 24, MAX_WIDTH = 1800, MIN_HEIGHT = 420;
   function layout() {
     var box = $root.closest('.layui-layer');
     if (!box.length) return false;
@@ -479,6 +521,55 @@
     'Выкл. AppSec': 'Turn AppSec off',
     'Перезапуск CrowdSec займёт несколько секунд. Продолжить?': 'Restarting CrowdSec takes a few seconds. Continue?',
     'Продолжить': 'Continue',
+    'Трафик': 'Traffic',
+    'Все сайты': 'All sites',
+    '24 часа': '24 hours',
+    '7 дней': '7 days',
+    '30 дней': '30 days',
+    'Собрать сейчас': 'Collect now',
+    'Сбор статистики': 'Collecting statistics',
+    'Ротация логов': 'Log rotation',
+    'Люди': 'People',
+    'Боты и скрипты': 'Bots and scripts',
+    'Служебные': 'Service',
+    'Ошибки': 'Errors',
+    'Отдано': 'Sent',
+    '{n} IP': '{n} IP',
+    'мониторинг, сервер, белый список': 'monitoring, server, allowlist',
+    '4xx: {a} · 5xx: {b}': '4xx: {a} · 5xx: {b}',
+    'людям и ботам': 'to people and bots',
+    'данные на {t}': 'data as of {t}',
+    'Статистики пока нет: сборщик запускается раз в 10 минут. Нажмите «Собрать сейчас», чтобы не ждать.':
+      'No statistics yet: the collector runs every 10 minutes. Click Collect now to skip the wait.',
+    'IP людей': 'People IPs',
+    'Топ IP (без служебных)': 'Top IPs (without service)',
+    'Страницы (люди)': 'Pages (people)',
+    'Не найдено (404)': 'Not found (404)',
+    'Откуда пришли': 'Referrers',
+    'User-Agent (без служебных)': 'User-Agent (without service)',
+    'Служебные IP': 'Service IPs',
+    'Эти адреса не считаются посетителями: мониторинг, сам сервер, внутренние сети и белый список. Именно они дают «тысячи посещений» в статистике панели.':
+      'These addresses are not counted as visitors: monitoring, this server, internal networks and the allowlist. They are what makes the thousands of visits in the panel statistics.',
+    'Пусто': 'Empty',
+    'показывать служебные': 'show service',
+    'сканер?': 'scanner?',
+    'Больше 80% запросов этого IP получили ошибку: похоже на перебор адресов': 'Over 80% of this IP\'s requests got an error: looks like path scanning',
+    'человек': 'person',
+    'бот': 'bot',
+    'служебный': 'service',
+    'Логи сайтов': 'Site logs',
+    '{size} в {n} файлах': '{size} in {n} files',
+    'Ротировать логи раз в сутки': 'Rotate the logs daily',
+    'хранить': 'keep',
+    '{n} дней': '{n} days',
+    'Ротировать сейчас': 'Rotate now',
+    'Самые большие файлы': 'Largest files',
+    'Размер': 'Size',
+    'Изменён': 'Modified',
+    'Сборщик статистики не запущен (таймер {s})': 'The statistics collector is not running (timer {s})',
+    'Ротировать все логи сайтов сейчас? Текущие файлы станут .1, через сутки сожмутся, через {n} дней удалятся.':
+      'Rotate all site logs now? The current files become .1, get compressed after a day and are deleted after {n} days.',
+    'Ротировать': 'Rotate',
   };
 
   function t(s, vars) {
@@ -514,12 +605,13 @@
     if (name === 'allow') loadAllow();
     if (name === 'hub') loadHub();
     if (name === 'logs') loadLogs();
+    if (name === 'traffic') { loadTraffic(); loadLogsInfo(); }
     if (name === 'status') loadStatus();
   }
 
   // ---------------------------------------------------------------- статус
 
-  var JOB_TITLES = { setup: 'Настройка', appsec: 'Включение AppSec' };
+  var JOB_TITLES = { setup: 'Настройка', appsec: 'Включение AppSec', traffic: 'Сбор статистики', rotate: 'Ротация логов' };
   var JOB_STATES = { running: 'выполняется', done: 'готово', failed: 'ошибка', lost: 'прервана' };
 
   function loadStatus() {
@@ -827,6 +919,217 @@
     }, function () {});
   }
 
+  // ---------------------------------------------------------------- трафик
+
+  var CLS = ['human', 'bot', 'service'];
+  var CLS_NAMES = { human: 'Люди', bot: 'Боты и скрипты', service: 'Служебные' };
+  var CLS_SHORT = { human: 'человек', bot: 'бот', service: 'служебный' };
+  state.trSite = '';
+  state.trPeriod = '24h';
+
+  function fmtNum(n) { return String(n || 0).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
+
+  function fmtBytes(b) {
+    b = b || 0;
+    var u = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0;
+    while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+    return (i ? b.toFixed(b < 10 ? 1 : 0) : b) + ' ' + u[i];
+  }
+
+  function key(cls) { return '<span class="csw-key" style="background:var(--c-' + cls + ')"></span>'; }
+
+  function loadTraffic() {
+    return api('traffic_summary', { site: state.trSite, period: state.trPeriod }).then(function (res) {
+      state.traffic = res.data;
+      renderTraffic();
+    }, function () {});
+  }
+
+  function renderTraffic() {
+    var d = state.traffic;
+    $('#csw-tr-at').text(d.collected_at ? t('данные на {t}', { t: fmtTime(d.collected_at) }) : '');
+    // список сайтов в селекте копим из ответа «все сайты», чтобы не терять выбор
+    if (!state.trSite && d.sites) {
+      var $sel = $('#csw-tr-site'), cur = $sel.val();
+      $sel.find('option:not(:first)').remove();
+      d.sites.slice().sort(function (a, b) { return a.site < b.site ? -1 : 1; }).forEach(function (s) {
+        $sel.append($('<option>').val(s.site).text(s.site));
+      });
+      $sel.val(cur);
+    }
+    if (!d.collected_at) {
+      $('#csw-traffic').html('<div class="csw-empty">' + esc(t('Статистики пока нет: сборщик запускается раз в 10 минут. Нажмите «Собрать сейчас», чтобы не ждать.')) + '</div>');
+      return;
+    }
+    var tot = d.totals, html = '<div class="csw-tiles">';
+    CLS.forEach(function (c) {
+      var x = tot[c] || {};
+      html += '<div class="csw-tile"><div class="lbl">' + key(c) + esc(t(CLS_NAMES[c])) + '</div><div class="num">' + fmtNum(x.requests) +
+        '</div><div class="sub">' + (c === 'service' ? esc(t('мониторинг, сервер, белый список')) : esc(t('{n} IP', { n: fmtNum(x.ips) }))) + '</div></div>';
+    });
+    var h = tot.human || {}, b = tot.bot || {}, sv = tot.service || {};
+    html += '<div class="csw-tile"><div class="lbl">' + esc(t('Ошибки')) + '</div><div class="num">' + fmtNum((h.s4 || 0) + (h.s5 || 0) + (b.s4 || 0) + (b.s5 || 0)) +
+      '</div><div class="sub">' + esc(t('4xx: {a} · 5xx: {b}', { a: fmtNum((h.s4 || 0) + (b.s4 || 0)), b: fmtNum((h.s5 || 0) + (b.s5 || 0)) })) + '</div></div>';
+    html += '<div class="csw-tile"><div class="lbl">' + esc(t('Отдано')) + '</div><div class="num">' + esc(fmtBytes((h.bytes || 0) + (b.bytes || 0))) +
+      '</div><div class="sub">' + esc(t('людям и ботам')) + '</div></div></div>';
+    var shown = chartClasses();
+    html += '<div class="csw-chart"><div class="csw-legend">' + shown.map(function (c) { return '<span>' + key(c) + esc(t(CLS_NAMES[c])) + '</span>'; }).join('') +
+      '<span class="grow"></span>' + sw('csw-tr-svc', state.trService, '', esc(t('показывать служебные'))) +
+      '</div><div class="csw-chart-plot"></div><div class="csw-tip"></div></div>';
+    if (!state.trSite && d.sites.length) html += sitesTable(d.sites);
+    html += '<div class="csw-grid2">' +
+      topBlock(t('Топ IP (без служебных)'), ipTable(d.top.ips), true) +
+      topBlock(t('Страницы (люди)'), keyTable(d.top.path, true)) +
+      topBlock(t('Не найдено (404)'), keyTable(d.top.e404, true)) +
+      topBlock(t('Откуда пришли'), keyTable(d.top.ref)) +
+      topBlock(t('User-Agent (без служебных)'), keyTable(d.top.ua, true)) +
+      topBlock(t('Служебные IP'), '<div class="csw-muted" style="margin-bottom:6px">' + esc(t('Эти адреса не считаются посетителями: мониторинг, сам сервер, внутренние сети и белый список. Именно они дают «тысячи посещений» в статистике панели.')) + '</div>' +
+        keyTable((d.top.service || []).map(function (x) { return { key: x.ip, hits: x.hits }; }), true)) +
+      '</div>';
+    $('#csw-traffic').html(html);
+    drawChart();
+  }
+
+  // Служебные (мониторинг) по умолчанию скрыты: их в разы больше, и люди на графике теряются
+  state.trService = false;
+  function chartClasses() { return state.trService ? CLS : ['human', 'bot']; }
+
+  function drawChart() {
+    var $plot = $('#csw-traffic .csw-chart-plot');
+    if (!$plot.length || !state.traffic) return;
+    // рисуем в настоящую ширину, без растяжения: иначе текст осей сплющивается
+    $plot.html(chartSvg(state.traffic, Math.max(300, Math.floor($plot.width()))));
+  }
+
+  function chartSvg(d, W) {
+    var pts = d.series || [], H = 180, top = 6, bottom = 22, left = 44, CL = chartClasses();
+    var max = 0;
+    pts.forEach(function (p) { var s = 0; CL.forEach(function (c) { s += p[c] || 0; }); max = Math.max(max, s); });
+    // шаг сетки: круглое число, 3–5 линий
+    var step = Math.pow(10, Math.floor(Math.log10(Math.max(max, 1))));
+    if (max / step < 2) step /= 5; else if (max / step < 5) step /= 2;
+    step = Math.max(1, step);
+    var ymax = Math.max(step, Math.ceil(max / step) * step), ph = H - top - bottom, pw = W - left;
+    var y = function (v) { return top + ph - v / ymax * ph; };
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '">';
+    for (var g = 0; g <= ymax; g += step) {
+      svg += '<line class="grid" x1="' + left + '" x2="' + W + '" y1="' + y(g) + '" y2="' + y(g) + '"/>' +
+        '<text class="axis" x="' + (left - 6) + '" y="' + (y(g) + 4) + '" text-anchor="end">' + fmtNum(g) + '</text>';
+    }
+    var n = pts.length || 1, slot = pw / n, bw = Math.max(2, Math.min(28, slot * 0.7));
+    var every = Math.ceil(n / 8);
+    pts.forEach(function (p, i) {
+      var x = left + i * slot + (slot - bw) / 2, acc = 0;
+      CL.forEach(function (c, ci) {
+        var v = p[c] || 0;
+        if (!v) return;
+        var y0 = y(acc), y1 = y(acc + v), hgt = Math.max(1, y0 - y1 - (acc ? 2 : 0));
+        var isTop = CL.slice(ci + 1).every(function (k) { return !p[k]; });
+        var r = isTop ? Math.min(4, bw / 2, hgt) : 0;
+        svg += '<rect x="' + x + '" y="' + (y0 - (acc ? 2 : 0) - hgt) + '" width="' + bw + '" height="' + hgt + '" rx="' + r + '" fill="var(--c-' + c + ')"/>';
+        if (r) svg += '<rect x="' + x + '" y="' + (y0 - (acc ? 2 : 0) - hgt / 2) + '" width="' + bw + '" height="' + (hgt / 2) + '" fill="var(--c-' + c + ')"/>';
+        acc += v;
+      });
+      if (i % every === 0) {
+        svg += '<text class="axis" x="' + (left + i * slot + slot / 2) + '" y="' + (H - 6) + '" text-anchor="middle">' + esc(tickLabel(p.t, d.step)) + '</text>';
+      }
+      svg += '<rect class="hit" data-i="' + i + '" x="' + (left + i * slot) + '" y="' + top + '" width="' + slot + '" height="' + ph + '"/>';
+    });
+    return svg + '</svg>';
+  }
+
+  function tickLabel(ts, step) {
+    var dt = new Date(ts * 1000);
+    function p(n) { return n < 10 ? '0' + n : n; }
+    return step < 86400 ? p(dt.getHours()) + ':00' : p(dt.getDate()) + '.' + p(dt.getMonth() + 1);
+  }
+
+  function sitesTable(sites) {
+    var html = '<div class="csw-scroll" style="margin-bottom:12px"><table class="csw-table"><thead><tr><th>' + esc(t('Сайт')) + '</th><th>' + key('human') + ' ' + esc(t('Люди')) +
+      '</th><th>' + esc(t('IP людей')) + '</th><th>' + key('bot') + ' ' + esc(t('Боты и скрипты')) + '</th><th>' + key('service') + ' ' + esc(t('Служебные')) +
+      '</th><th>4xx</th><th>5xx</th><th>' + esc(t('Отдано')) + '</th></tr></thead><tbody>';
+    sites.forEach(function (s) {
+      html += '<tr class="click" data-tr-site="' + esc(s.site) + '"><td><strong>' + esc(s.site) + '</strong></td><td>' + fmtNum(s.human) + '</td><td>' + fmtNum(s.human_ips) +
+        '</td><td>' + fmtNum(s.bot) + '</td><td class="csw-muted">' + fmtNum(s.service) + '</td><td>' + fmtNum(s.s4) + '</td><td>' + fmtNum(s.s5) + '</td><td class="csw-muted">' + esc(fmtBytes(s.bytes)) + '</td></tr>';
+    });
+    return html + '</tbody></table></div>';
+  }
+
+  function topBlock(title, body, wide) { return '<div' + (wide ? ' class="wide"' : '') + '><h4>' + esc(title) + '</h4>' + body + '</div>'; }
+
+  function keyTable(list, mono) {
+    if (!list || !list.length) return '<div class="csw-muted">' + esc(t('Пусто')) + '</div>';
+    var max = list[0].hits || 1, html = '<div class="csw-scroll"><table class="csw-table"><tbody>';
+    list.forEach(function (x) {
+      html += '<tr><td class="' + (mono ? 'mono' : '') + '">' + esc(x.key) + '<div class="csw-bar-in" style="width:' + Math.max(2, x.hits / max * 100) + '%"></div></td><td class="act">' + fmtNum(x.hits) + '</td></tr>';
+    });
+    return html + '</tbody></table></div>';
+  }
+
+  function ipTable(list) {
+    if (!list || !list.length) return '<div class="csw-muted">' + esc(t('Пусто')) + '</div>';
+    var html = '<div class="csw-scroll"><table class="csw-table"><tbody>';
+    list.forEach(function (x) {
+      var scan = x.hits >= 20 && x.errors / x.hits > 0.8;
+      html += '<tr><td class="mono">' + key(x.cls) + ' ' + esc(x.ip) + ' <span class="csw-muted">' + esc(t(CLS_SHORT[x.cls] || x.cls)) + '</span>' +
+        (scan ? ' <span class="csw-tag warn" title="' + esc(t('Больше 80% запросов этого IP получили ошибку: похоже на перебор адресов')) + '">' + esc(t('сканер?')) + '</span>' : '') +
+        '</td><td class="act">' + fmtNum(x.hits) + (x.errors ? ' <span class="csw-muted">/ ' + fmtNum(x.errors) + ' err</span>' : '') +
+        '<button class="csw-btn sm" data-act="alert-ban" data-ip="' + esc(x.ip) + '">' + esc(t('Заблокировать')) + '</button>' +
+        '<button class="csw-btn sm" data-act="alert-allow" data-ip="' + esc(x.ip) + '">' + esc(t('В белый список')) + '</button></td></tr>';
+    });
+    return html + '</tbody></table></div>';
+  }
+
+  $root.on('mousemove', '.csw-chart .hit', function (e) {
+    var p = state.traffic.series[+$(this).data('i')], $chart = $(this).closest('.csw-chart'), $tip = $chart.find('.csw-tip');
+    var label = state.traffic.step < 86400 ? fmtTime(p.t) + '–' + tickLabel(p.t + 3600, 3600) : tickLabel(p.t, 86400);
+    $tip.html('<strong>' + esc(label) + '</strong>' + CLS.map(function (c) {
+      return '<div class="row">' + key(c) + esc(t(CLS_NAMES[c])) + ': ' + fmtNum(p[c]) + '</div>';
+    }).join('')).show();
+    var off = $chart.offset(), x = e.pageX - off.left + 14, w = $tip.outerWidth();
+    if (x + w > $chart.width()) x = e.pageX - off.left - w - 14;
+    $tip.css({ left: x, top: e.pageY - off.top - 10 });
+  });
+  $root.on('mouseleave', '.csw-chart svg', function () { $(this).closest('.csw-chart').find('.csw-tip').hide(); });
+  $root.on('change', '#csw-tr-svc', function () { state.trService = this.checked; renderTraffic(); });
+  $(window).on('resize.csw', function () { if (alive()) drawChart(); });
+  $root.on('change', '#csw-tr-site', function () { state.trSite = $(this).val(); loadTraffic(); });
+  $root.on('click', '#csw-tr-period button', function () {
+    $(this).addClass('on').siblings().removeClass('on');
+    state.trPeriod = $(this).data('period');
+    loadTraffic();
+  });
+  $root.on('click', 'tr[data-tr-site]', function () {
+    state.trSite = $(this).attr('data-tr-site');
+    $('#csw-tr-site').val(state.trSite);
+    loadTraffic();
+  });
+
+  function loadLogsInfo() {
+    return api('logs_info', {}, true).then(function (res) { state.logsInfo = res.data; renderLogsInfo(); }, function () {});
+  }
+
+  function renderLogsInfo() {
+    var d = state.logsInfo, keep = d.rotation_keep || (d.settings && d.settings.rotation_keep) || 14;
+    var html = '<h4>' + esc(t('Логи сайтов')) + ' <span class="csw-muted" style="font-weight:400">' + esc(t('{size} в {n} файлах', { size: fmtBytes(d.total), n: d.count })) + '</span></h4>';
+    if (d.timer !== 'active') html += '<div class="csw-note warn">' + esc(t('Сборщик статистики не запущен (таймер {s})', { s: d.timer || '?' })) + '</div>';
+    html += '<div class="csw-bar">' + sw('csw-rot', !!d.rotation_keep, '', esc(t('Ротировать логи раз в сутки'))) +
+      '<span class="csw-muted">' + esc(t('хранить')) + '</span><select class="csw-input" id="csw-rot-keep" style="width:auto">' +
+      d.keep_choices.map(function (k) { return '<option value="' + k + '"' + (k === keep ? ' selected' : '') + '>' + esc(t('{n} дней', { n: k })) + '</option>'; }).join('') +
+      '</select><span class="grow"></span><button class="csw-btn" data-act="rotate-now"' + (d.rotation_keep ? '' : ' disabled') + '>' + esc(t('Ротировать сейчас')) + '</button></div>';
+    html += '<div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('Самые большие файлы')) + '</th><th>' + esc(t('Размер')) + '</th><th>' + esc(t('Изменён')) + '</th></tr></thead><tbody>';
+    d.largest.forEach(function (f) {
+      html += '<tr><td class="mono">' + esc(f.name) + '</td><td>' + esc(fmtBytes(f.size)) + '</td><td class="csw-muted">' + esc(fmtTime(f.mtime)) + '</td></tr>';
+    });
+    $('#csw-logs-box').html(html + '</tbody></table></div>');
+  }
+
+  function saveRotation() {
+    var on = $('#csw-rot').prop('checked'), keep = +$('#csw-rot-keep').val();
+    busy(api('rotation_set', { enabled: on ? 1 : 0, keep: keep })).then(done).then(loadLogsInfo, loadLogsInfo);
+  }
+  $root.on('change', '#csw-rot, #csw-rot-keep', saveRotation);
+
   // ---------------------------------------------------------------- события
 
   $root.on('click', '.csw-tab', function () { showTab($(this).data('tab')); });
@@ -940,6 +1243,15 @@
         break;
       case 'hub-upgrade': busy(api('hub_upgrade')).then(done).then(loadHub, function () {}); break;
       case 'logs-reload': loadLogs(); break;
+      case 'traffic-collect': startJob('traffic_collect'); break;
+      case 'rotate-now':
+        var keepN = +$('#csw-rot-keep').val();
+        layer.confirm(t('Ротировать все логи сайтов сейчас? Текущие файлы станут .1, через сутки сожмутся, через {n} дней удалятся.', { n: keepN }),
+          { title: t('Ротация логов'), btn: [t('Ротировать'), t('Отмена')], closeBtn: 2 }, function (idx) {
+            layer.close(idx);
+            startJob('rotation_run');
+          });
+        break;
     }
   });
 

@@ -108,4 +108,16 @@ EN = {
     '%s в белом списке': '%s is in the allowlist',
     '%s убран из белого списка': '%s removed from the allowlist',
     'Неизвестный журнал': 'Unknown log',
+    'Неизвестный период': 'Unknown period',
+    'Неверный срок хранения': 'Invalid retention period',
+    'Ротация включена: логи хранятся %d дней': 'Rotation is on: logs are kept for %d days',
+    'Ротация логов выключена': 'Log rotation is off',
+    # cs_setup: трафик и ротация
+    'Включаю сбор статистики трафика (таймер %s)': 'Turning on traffic statistics (timer %s)',
+    'В cron панели уже есть обрезание логов, ротацию плагина не включаю': 'The panel cron already cuts the logs, the plugin rotation stays off',
+    'Ротация логов сайтов: хранить %d дней': 'Site log rotation: keep %d days',
+    'Собираю статистику из логов сайтов': 'Collecting statistics from the site logs',
+    'Обработано строк: %d': 'Lines processed: %d',
+    'Ротирую логи сайтов': 'Rotating the site logs',
+    'Готово': 'Done',
 }

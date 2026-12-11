@@ -11,6 +11,7 @@
 Сайты здесь не включаются: защиту каждого сайта пользователь включает сам.
 """
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,7 @@ if HERE not in sys.path:
 
 import cs_core as core  # noqa: E402
 import cs_nginx as nginx  # noqa: E402
+import cs_traffic as traffic  # noqa: E402
 from cs_i18n import _  # noqa: E402
 
 KEY_URL = 'https://packagecloud.io/crowdsec/crowdsec/gpgkey'
@@ -248,7 +250,50 @@ def setup():
     sh(['systemctl', 'restart', 'crowdsec'], 180)
     wait_lapi()
     connect_nginx(settings)
+    setup_traffic(settings)
     say(_('Готово. Защиту сайтов включайте на вкладке «Сайты».'))
+
+
+def aapanel_log_cutting():
+    """Включено ли в cron панели своё обрезание логов сайтов: тогда наша ротация была бы второй."""
+    code, out, __ = core.run(['crontab', '-l'], 20)
+    for line in out.splitlines():
+        if line.strip().startswith('#'):
+            continue
+        for path in re.findall(r'/www/server/cron/[0-9a-f]{32}', line):
+            if re.search(r'logsBackup|cut_?log', core.read(path), re.I):
+                return True
+    return False
+
+
+def setup_traffic(settings):
+    say(_('Включаю сбор статистики трафика (таймер %s)', traffic.UNIT))
+    traffic.ensure_timer()
+    if settings.get('rotation') is None:
+        # первый запуск: включаем ротацию, если панель не режет логи сама
+        if aapanel_log_cutting():
+            say(_('В cron панели уже есть обрезание логов, ротацию плагина не включаю'))
+            settings['rotation'] = False
+        else:
+            settings['rotation'] = True
+        core.save_settings(settings)
+    if settings.get('rotation'):
+        traffic.set_rotation(True, int(settings.get('rotation_keep') or 14))
+        say(_('Ротация логов сайтов: хранить %d дней', int(settings.get('rotation_keep') or 14)))
+
+
+def collect_traffic():
+    say(_('Собираю статистику из логов сайтов'))
+    n = traffic.collect(verbose=True)
+    say(_('Обработано строк: %d', n))
+
+
+def rotate_now():
+    if not os.path.exists(traffic.LOGROTATE_CONF):
+        raise StepError(_('Ротация логов выключена'))
+    say(_('Ротирую логи сайтов'))
+    sh(['logrotate', '-f', '-v', traffic.LOGROTATE_CONF], 1800)
+    say(_('Готово'))
 
 
 def apply_appsec():
@@ -285,12 +330,15 @@ def uninstall():
         if os.path.exists(path):
             os.remove(path)
     shutil.rmtree(nginx.LUA_HOME, ignore_errors=True)
+    traffic.remove_timer()
+    traffic.set_rotation(False)
     say(_('Плагин отключён от nginx. CrowdSec остался установлен.'))
 
 
 def main(argv):
     kind = argv[1] if len(argv) > 1 else ''
-    steps = {'setup': setup, 'appsec': apply_appsec, 'uninstall': uninstall}
+    steps = {'setup': setup, 'appsec': apply_appsec, 'uninstall': uninstall,
+             'traffic': collect_traffic, 'rotate': rotate_now}
     if kind not in steps:
         print('usage: cs_setup.py setup|appsec')
         return 2
