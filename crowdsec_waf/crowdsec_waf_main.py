@@ -248,7 +248,7 @@ class crowdsec_waf_main:
         scope, value = core.check_target(arg(get, 'ip', ''))
         flag = '-i' if scope == 'ip' else '-r'
         decisions = core.flatten_decisions(core.cscli_json(['decisions', 'list', flag, value], 60))
-        alerts = core.cscli_json(['alerts', 'list', flag, value, '-l', '50'], 60) or []
+        alerts = core.ip_alerts(scope, value)
         out = {'ip': value, 'decisions': decisions, 'alerts': [core.simplify_alert(a) for a in alerts],
                'events': [], 'traffic': [], 'flags': [], 'allowlisted': False}
         # запросы, которые выдали адрес: подробности пяти последних атак

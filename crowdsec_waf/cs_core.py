@@ -268,6 +268,21 @@ def simplify_alert(a):
     }
 
 
+def ip_alerts(scope, value, limit=50):
+    """Алерты адреса. `cscli alerts list --ip` не находит алерты AppSec (у них в базе пустой
+    диапазон адресов), поэтому добавляем последние 500 алертов, отфильтрованные по source.ip."""
+    flag = '-i' if scope == 'ip' else '-r'
+    found = {}
+    for a in cscli_json(['alerts', 'list', flag, value, '-l', str(limit)], 60) or []:
+        found[a.get('id')] = a
+    if scope == 'ip':
+        for a in cscli_json(['alerts', 'list', '-l', '500'], 60) or []:
+            src = a.get('source') or {}
+            if value in (src.get('ip'), src.get('value')):
+                found[a.get('id')] = a
+    return sorted(found.values(), key=lambda a: a.get('created_at') or '', reverse=True)[:limit]
+
+
 # Поля событий, которые стоит показать в подробностях атаки (из meta событий cscli)
 EVENT_FIELDS = ('target_fqdn', 'http_verb', 'http_path', 'http_status', 'http_user_agent',
                 'rule_name', 'matched_zones', 'service', 'log_type', 'user', 'source_ip', 'target_user',
