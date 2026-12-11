@@ -10,8 +10,21 @@
   --a-accent:var(--color-primary,#20a53a);
   --a-danger:var(--color-error,#e73a33);
   --a-warn:var(--color-warning,#ffae45);
+  /* Статусы отдельно от акцента панели: «защищено / внимание / бан» не должны зависеть
+     от того, какой акцент пользователь выбрал в aaPanel. Тёмная тема — свои ступени. */
+  --st-ok:oklch(56% 0.13 150);
+  --st-ok-bg:oklch(56% 0.13 150 / .085);
+  --st-warn:oklch(66% 0.15 65);
+  --st-bad:oklch(57% 0.19 27);
+  --st-mute:var(--a-muted);
   color:var(--a-text);background:var(--a-bg);font-size:13px;line-height:1.5;
   padding:14px 18px 18px;min-height:520px;box-sizing:border-box;
+}
+html.dark .csw{
+  --st-ok:oklch(74% 0.14 150);
+  --st-ok-bg:oklch(74% 0.14 150 / .10);
+  --st-warn:oklch(80% 0.13 75);
+  --st-bad:oklch(70% 0.16 27);
 }
 /* Окно постоянного размера: слева разделы, сверху в разделе подвкладки; прокручивается
    только содержимое подвкладки, поэтому меню и вкладки всегда на месте */
@@ -20,7 +33,10 @@
 .csw-body{flex:1;min-height:0;display:flex;gap:16px}
 .csw-nav{flex:none;width:150px;display:flex;flex-direction:column;gap:2px;border-right:1px solid var(--a-border);padding-right:10px}
 .csw-nav button{text-align:left;border:0;background:none;color:var(--a-text);padding:8px 12px;border-radius:5px;cursor:pointer;
-  font-size:13px;display:flex;align-items:center;justify-content:space-between}
+  font-size:13px;display:flex;align-items:center;gap:10px}
+.csw-nav button .cnt{margin-left:auto}
+.csw-nav svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;opacity:.75}
+.csw-nav button.on svg{opacity:1}
 .csw-nav button:hover{background:var(--a-bg-soft)}
 .csw-nav button.on{background:var(--a-bg-soft);color:var(--a-accent);font-weight:600}
 .csw-main{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -37,9 +53,9 @@
 .csw *{box-sizing:border-box}
 .csw-status{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px 12px;
   border:1px solid var(--a-border);border-radius:6px;background:var(--a-bg-soft);margin-bottom:12px}
-.csw-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--a-accent);margin-right:6px}
-.csw-dot.warn{background:var(--a-warn)}
-.csw-dot.bad{background:var(--a-danger)}
+.csw-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--st-ok);margin-right:6px}
+.csw-dot.warn{background:var(--st-warn)}
+.csw-dot.bad{background:var(--st-bad)}
 .csw-status .grow{flex:1}
 .csw-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
 .csw-bar .grow{flex:1}
@@ -68,10 +84,18 @@
 .csw-scroll .csw-table th{position:sticky;top:0;background:var(--a-bg);z-index:1}
 .csw-tag{display:inline-block;padding:0 6px;border-radius:3px;font-size:11px;line-height:17px;margin-left:4px;
   border:1px solid currentColor;white-space:nowrap}
-.csw-tag.ok{color:var(--a-accent)}
-.csw-tag.bad{color:var(--a-danger)}
-.csw-tag.warn{color:var(--a-warn)}
-.csw-tag.muted{color:var(--a-muted)}
+.csw-tag.ok{color:var(--st-ok)}
+.csw-tag.bad{color:var(--st-bad)}
+.csw-tag.warn{color:var(--st-warn)}
+.csw-tag.muted{color:var(--st-mute)}
+/* чип: заливка того же цвета, для типов решений, источников, стран */
+.csw-chip{display:inline-block;padding:0 7px;border-radius:9px;font-size:11px;line-height:18px;white-space:nowrap;
+  color:var(--st-mute);background:color-mix(in oklch, var(--st-mute) 14%, transparent)}
+.csw-chip.ok{color:var(--st-ok);background:color-mix(in oklch, var(--st-ok) 14%, transparent)}
+.csw-chip.warn{color:var(--st-warn);background:color-mix(in oklch, var(--st-warn) 16%, transparent)}
+.csw-chip.bad{color:var(--st-bad);background:color-mix(in oklch, var(--st-bad) 13%, transparent)}
+.csw-table .num,.csw-table .act{font-variant-numeric:tabular-nums}
+.csw-table .num{text-align:right;white-space:nowrap}
 .csw-note{padding:8px 12px;border-radius:6px;border:1px solid var(--a-border);background:var(--a-bg-soft);margin:10px 0}
 .csw-note.warn{border-color:var(--a-warn)}
 .csw-note.bad{border-color:var(--a-danger)}
@@ -81,7 +105,11 @@
 .csw-log{font-family:Menlo,Consolas,monospace;font-size:12px;line-height:1.45;white-space:pre-wrap;word-break:break-all;
   background:#1e1f22;color:#d4d4d4;border-radius:6px;padding:10px 12px;height:clamp(240px,40vh,600px);overflow:auto;margin:0}
 .csw-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
-.csw-card{border:1px solid var(--a-border);border-radius:6px;padding:10px 12px}
+.csw-card{border:1px solid var(--a-border);border-radius:6px;padding:10px 12px 10px 14px;position:relative;overflow:hidden}
+.csw-card:before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--st-mute);opacity:.5}
+.csw-card.st-ok:before{background:var(--st-ok);opacity:1}
+.csw-card.st-warn:before{background:var(--st-warn);opacity:1}
+.csw-card.st-bad:before{background:var(--st-bad);opacity:1}
 .csw-card h4{margin:0 0 6px;font-size:13px;font-weight:600;display:flex;align-items:center}
 .csw-card .line{color:var(--a-muted);font-size:12px}
 .csw-section{margin-top:18px}
@@ -101,6 +129,24 @@
 .csw-kv{display:grid;grid-template-columns:150px 1fr;gap:4px 12px}
 .csw-kv .k{color:var(--a-muted)}
 .csw-dlg{padding:16px 20px;font-size:13px;line-height:1.6}
+.csw-sites-head{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.csw-meter{display:flex;align-items:center;gap:10px;min-width:260px}
+.csw-meter .bar{flex:1;height:6px;border-radius:3px;background:color-mix(in oklch, var(--st-mute) 22%, transparent);overflow:hidden;min-width:120px}
+.csw-meter .bar i{display:block;height:100%;background:var(--st-ok);border-radius:3px}
+.csw-meter b{color:var(--a-text-strong);font-weight:600}
+.csw-table tr.csw-site td{background:transparent}
+.csw-table tr.csw-site.is-prot td{background:var(--st-ok-bg)}
+.csw-table tr.csw-site.is-prot td:first-child{box-shadow:inset 3px 0 0 var(--st-ok)}
+.csw-table tr.csw-site:hover td{background:var(--a-bg-soft)}
+.csw-table tr.csw-site.is-prot:hover td{background:color-mix(in oklch, var(--st-ok) 14%, transparent)}
+.csw-site-name{display:flex;align-items:center;gap:10px;font-weight:600;color:var(--a-text-strong)}
+.csw-site:not(.is-prot) .csw-site-name{font-weight:500;color:var(--a-text)}
+.csw-favbox{position:relative;flex:none;width:18px;height:18px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;
+  font-size:11px;font-weight:600;text-transform:uppercase;color:var(--a-muted);background:color-mix(in oklch, var(--st-mute) 18%, transparent);overflow:hidden}
+.csw-favbox img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--a-bg)}
+.csw-prot-label{font-size:12px;color:var(--st-ok);font-weight:500}
+/* тумблер «Защита» показывает статус, поэтому зелёный, а не акцент панели */
+.csw-site .csw-switch input[data-site-protect]:checked + .track{background:var(--st-ok)}
 .csw-ipl{cursor:pointer;color:var(--a-text-strong);border-bottom:1px dashed var(--a-muted)}
 .csw-ipl:hover{color:var(--a-accent);border-bottom-color:var(--a-accent)}
 .csw-form{display:grid;grid-template-columns:200px 1fr;gap:10px 14px;align-items:center;max-width:760px}
@@ -147,12 +193,12 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 
   <div class="csw-body">
   <nav class="csw-nav">
-    <button class="on" data-sec="status">Статус</button>
-    <button data-sec="protect">Защита<span class="cnt csw-dec-cnt" style="display:none"></span></button>
-    <button data-sec="attacks">Атаки</button>
-    <button data-sec="traffic">Трафик</button>
-    <button data-sec="hub">Сценарии</button>
-    <button data-sec="logs">Логи</button>
+    <button class="on" data-sec="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Статус</button>
+    <button data-sec="protect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>Защита<span class="cnt csw-dec-cnt" style="display:none"></span></button>
+    <button data-sec="attacks"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>Атаки</button>
+    <button data-sec="traffic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M8 17v-5M13 17V8M18 17v-8"/></svg>Трафик</button>
+    <button data-sec="hub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 4.5-9 4.5-9-4.5z"/><path d="m3 12 9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></svg>Сценарии</button>
+    <button data-sec="logs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>Логи</button>
   </nav>
 
   <div class="csw-main">
@@ -552,7 +598,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Сайтов не найдено': 'No sites found',
     'Сначала подключите баунсер к nginx на вкладке «Статус»': 'Connect the bouncer to nginx on the Status tab first',
     'AppSec выключен для всего сервера на вкладке «Статус»': 'AppSec is turned off for the whole server on the Status tab',
-    'защищено {n} из {total}': '{n} of {total} protected',
+    'все': 'all',
     'Отключить баунсер от nginx? Все сайты останутся без проверки, настройки CrowdSec сохранятся.':
       'Disconnect the bouncer from nginx? All sites will run without checks, the CrowdSec settings are kept.',
     'Отключить': 'Disconnect',
@@ -610,6 +656,10 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Перезапуск CrowdSec займёт несколько секунд. Продолжить?': 'Restarting CrowdSec takes a few seconds. Continue?',
     'Продолжить': 'Continue',
     'Трафик': 'Traffic',
+    'Под защитой <b>{n}</b> из {total}': 'Protected <b>{n}</b> of {total}',
+    'под защитой': 'protected',
+    'без защиты': 'unprotected',
+    'защищён': 'protected',
     'Свои правила': 'Custom rules',
     'Добавить правило': 'Add rule',
     'Новое правило': 'New rule',
@@ -896,6 +946,10 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       parts.map(esc).join(' · ') + '<span class="grow"></span>');
   }
 
+  function chip(text, kind) { return '<span class="csw-chip' + (kind ? ' ' + kind : '') + '">' + esc(text) + '</span>'; }
+  // тип решения: бан красным, капча янтарным, остальное нейтрально
+  function typeChip(type) { return chip(type, type === 'ban' ? 'bad' : type === 'captcha' ? 'warn' : ''); }
+
   function tag(ok, text) { return '<span class="csw-tag ' + (ok === true ? 'ok' : ok === false ? 'bad' : 'muted') + '">' + esc(text) + '</span>'; }
 
   function renderStatus() {
@@ -911,7 +965,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     }
     html += '<div class="csw-cards">';
     // CrowdSec
-    html += '<div class="csw-card"><h4>' + esc(t('CrowdSec')) + (d.installed ? tag(d.service === 'active', d.version || '?') : tag(false, t('не установлен'))) + '</h4>';
+    var cs = !d.installed ? 'st-bad' : d.service === 'active' && d.version_ok && d.lapi !== false ? 'st-ok' : 'st-bad';
+    html += '<div class="csw-card ' + cs + '"><h4>' + esc(t('CrowdSec')) + (d.installed ? tag(d.service === 'active', d.version || '?') : tag(false, t('не установлен'))) + '</h4>';
     if (d.installed) {
       html += '<div class="line">' + esc(t('служба: {s}', { s: d.service })) + '</div>';
       if (!d.version_ok) html += '<div class="line">' + esc(t('нужна версия не ниже {v}', { v: d.min_version })) + '</div>';
@@ -920,16 +975,16 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     html += '</div>';
     // nginx
     var ng = d.nginx || {};
-    html += '<div class="csw-card"><h4>' + esc(t('nginx')) + (ng.nginx ? tag(true, ng.version) + tag(ng.lua, ng.lua ? t('Lua вшит') : t('нет Lua')) : tag(false, t('не найден'))) + '</h4></div>';
+    html += '<div class="csw-card ' + (ng.nginx && ng.lua ? 'st-ok' : ng.nginx ? 'st-warn' : 'st-bad') + '"><h4>' + esc(t('nginx')) + (ng.nginx ? tag(true, ng.version) + tag(ng.lua, ng.lua ? t('Lua вшит') : t('нет Lua')) : tag(false, t('не найден'))) + '</h4></div>';
     // баунсер
     var b = d.bouncer, init = d.init_state;
-    html += '<div class="csw-card"><h4>' + esc(t('Баунсер')) + tag(d.connected && (!init || init.ok), d.connected ? t('подключён') : t('не подключён')) + '</h4>';
+    html += '<div class="csw-card ' + (d.connected && (!init || init.ok) ? 'st-ok' : d.connected ? 'st-bad' : 'st-warn') + '"><h4>' + esc(t('Баунсер')) + tag(d.connected && (!init || init.ok), d.connected ? t('подключён') : t('не подключён')) + '</h4>';
     if (b) html += '<div class="line">' + esc(t('опрос LAPI: {t}', { t: ago(parseTime(b.last_pull)) })) + '</div>';
     if (d.connected && init && !init.ok) html += '<div class="line" style="color:var(--a-danger)">' + esc(t('nginx не смог запустить баунсер')) + ': <span class="csw-mono">' + esc(init.text) + '</span></div>';
     html += '</div>';
     // AppSec
     var st = d.settings || {};
-    html += '<div class="csw-card"><h4>' + esc(t('AppSec (WAF на запросах)')) + (st.appsec ? tag(d.appsec_listen === true, d.appsec_listen ? t('слушает 127.0.0.1:7422') : t('не слушает')) : '') + '</h4>';
+    html += '<div class="csw-card ' + (!st.appsec ? '' : d.appsec_listen ? 'st-ok' : 'st-bad') + '"><h4>' + esc(t('AppSec (WAF на запросах)')) + (st.appsec ? tag(d.appsec_listen === true, d.appsec_listen ? t('слушает 127.0.0.1:7422') : t('не слушает')) : '') + '</h4>';
     html += '<div>' + sw('csw-appsec', st.appsec, running || !d.installed ? 'disabled' : '', esc(t('Виртуальные патчи и общие правила'))) + '</div>';
     html += '<div style="margin-top:4px">' + sw('csw-crs', st.crs, running || !d.installed || !st.appsec ? 'disabled' : '', esc(t('OWASP CRS (только сигналы, без блокировки)'))) + '</div>';
     html += '</div>';
@@ -982,25 +1037,47 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     return api('sites_list').then(function (res) { state.sites = res.data; renderSites(); }, function () {});
   }
 
+  state.siteFilter = 'all';
+
+  // Фавикон грузит сам браузер прямо с сайта. referrerpolicy=no-referrer: иначе в логи сайта
+  // попал бы адрес панели вместе с секретным путём входа. Нет иконки — остаётся буква домена.
+  function favicon(s) {
+    var dom = (s.domains || []).filter(function (x) { return x.charAt(0) !== '*'; })[0] || '';
+    var letter = (dom || s.site).replace(/^www\./, '').charAt(0);
+    var img = dom ? '<img src="' + esc((s.ssl ? 'https://' : 'http://') + dom + '/favicon.ico') + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '';
+    return '<span class="csw-favbox">' + esc(letter) + img + '</span>';
+  }
+
   function renderSites() {
     var d = state.sites;
     if (!d) return;
-    var q = ($('#csw-site-q').val() || '').toLowerCase().trim();
+    var q = ($('#csw-site-q').val() || '').toLowerCase().trim(), f = state.siteFilter;
     var list = d.sites.filter(function (s) {
+      if (f === 'on' && !s.protected) return false;
+      if (f === 'off' && s.protected) return false;
       return !q || s.site.toLowerCase().indexOf(q) !== -1 || s.domains.join(' ').toLowerCase().indexOf(q) !== -1;
     });
-    var prot = d.sites.filter(function (s) { return s.protected; }).length;
-    $('#csw-sites-sum').text(t('защищено {n} из {total}', { n: prot, total: d.sites.length }));
+    // защищённые сверху: их чаще ищут, и зелёный блок читается единым куском
+    list.sort(function (a, b) { return (b.protected - a.protected) || (a.site < b.site ? -1 : 1); });
+    var prot = d.sites.filter(function (s) { return s.protected; }).length, total = d.sites.length;
+    $('#csw-sites-sum').text('');
     var html = '';
     if (!d.connected) html += '<div class="csw-note warn">' + esc(t('Сначала подключите баунсер к nginx на вкладке «Статус»')) + '</div>';
+    html += '<div class="csw-sites-head"><div class="csw-meter"><span>' + t('Под защитой <b>{n}</b> из {total}', { n: prot, total: total }) + '</span>' +
+      '<span class="bar"><i style="width:' + (total ? Math.round(prot / total * 100) : 0) + '%"></i></span></div>' +
+      '<div class="csw-seg" id="csw-site-filter">' + [['all', t('все')], ['on', t('под защитой')], ['off', t('без защиты')]].map(function (o) {
+        return '<button data-filter="' + o[0] + '"' + (o[0] === f ? ' class="on"' : '') + '>' + esc(o[1]) + '</button>';
+      }).join('') + '</div></div>';
     if (!list.length) { $('#csw-sites').html(html + '<div class="csw-empty">' + esc(t('Сайтов не найдено')) + '</div>'); return; }
     html += '<div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('Сайт')) + '</th><th>' + esc(t('Домены')) +
       '</th><th>' + esc(t('Защита')) + '</th><th>' + esc(t('AppSec')) + '</th></tr></thead><tbody>';
     list.forEach(function (s) {
       var appsecTitle = !d.appsec ? ' title="' + esc(t('AppSec выключен для всего сервера на вкладке «Статус»')) + '"' : '';
-      html += '<tr><td><strong>' + esc(s.site) + '</strong></td><td class="csw-muted">' + esc(s.domains.slice(0, 4).join(', ')) +
-        (s.domains.length > 4 ? ' …' : '') + '</td><td>' +
-        sw('', s.protected, 'data-site-protect="' + esc(s.site) + '"' + (d.connected ? '' : ' disabled')) + '</td><td' + appsecTitle + '>' +
+      html += '<tr class="csw-site' + (s.protected ? ' is-prot' : '') + '"><td><span class="csw-site-name">' + favicon(s) + esc(s.site) +
+        (s.ssl ? ' <span class="csw-chip">HTTPS</span>' : '') + '</span></td><td class="csw-muted">' + esc(s.domains.slice(0, 4).join(', ')) +
+        (s.domains.length > 4 ? ' …' : '') + '</td><td style="white-space:nowrap">' +
+        sw('', s.protected, 'data-site-protect="' + esc(s.site) + '"' + (d.connected ? '' : ' disabled'),
+           s.protected ? '<span class="csw-prot-label">' + esc(t('защищён')) + '</span>' : '<span class="csw-muted">' + esc(t('нет')) + '</span>') + '</td><td' + appsecTitle + '>' +
         sw('', s.protected && s.appsec && d.appsec, 'data-site-appsec="' + esc(s.site) + '"' + (s.protected && d.appsec ? '' : ' disabled')) + '</td></tr>';
     });
     $('#csw-sites').html(html + '</tbody></table></div>');
@@ -1028,8 +1105,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       '</th><th>' + esc(t('Источник')) + '</th><th>' + esc(t('Тип')) + '</th><th>' + esc(t('Страна')) + '</th><th>' + esc(t('Осталось')) +
       '</th><th>' + esc(t('Создана')) + '</th><th></th></tr></thead><tbody>';
     list.forEach(function (d) {
-      html += '<tr><td class="mono"><span class="csw-ipl" data-ip="' + esc(d.value) + '">' + esc(d.value) + '</span></td><td>' + esc(d.scenario) + '</td><td>' + esc(d.origin) + '</td><td>' + esc(d.type) +
-        '</td><td>' + esc(d.country) + '</td><td>' + esc(fmtDuration(d.duration)) + ' <span class="csw-muted">' + esc(t('до {t}', { t: fmtTime(d.until) })) + '</span></td><td class="csw-muted">' + esc(fmtTime(parseTime(d.created_at))) +
+      html += '<tr><td class="mono"><span class="csw-ipl" data-ip="' + esc(d.value) + '">' + esc(d.value) + '</span></td><td>' + esc(d.scenario) + '</td><td>' + chip(d.origin) + '</td><td>' + typeChip(d.type) +
+        '</td><td>' + (d.country ? chip(d.country) : '') + '</td><td>' + esc(fmtDuration(d.duration)) + ' <span class="csw-muted">' + esc(t('до {t}', { t: fmtTime(d.until) })) + '</span></td><td class="csw-muted">' + esc(fmtTime(parseTime(d.created_at))) +
         '</td><td class="act"><button class="csw-btn sm" data-act="ip-card" data-ip="' + esc(d.value) + '">' + esc(t('Подробнее')) + '</button>' +
         '<button class="csw-btn sm" data-act="unban" data-id="' + esc(d.id) + '" data-ip="' + esc(d.value) + '">' + esc(t('Разблокировать')) + '</button></td></tr>';
     });
@@ -1069,7 +1146,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       var k = alertKind(a);
       html += '<tr class="click" data-alert="' + esc(a.id) + '"><td class="csw-muted">' + esc(fmtTime(parseTime(a.created_at))) + '</td><td class="mono">' + (a.ip ? '<span class="csw-ipl" data-ip="' + esc(a.ip) + '">' + esc(a.ip) + '</span>' : esc(a.range)) +
         '</td><td>' + esc(a.country) + (a.as_name ? ' <span class="csw-muted">' + esc(a.as_name) + '</span>' : '') + '</td><td>' + esc(a.scenario) +
-        (k === 'waf' ? tag(null, 'WAF') : '') + '</td><td>' + esc(a.events) + '</td><td>' + esc(a.decision_type || t('нет')) +
+        (k === 'waf' ? ' <span class="csw-chip bad">WAF</span>' : '') + '</td><td class="num">' + esc(a.events) + '</td><td>' + (a.decision_type ? typeChip(a.decision_type) : '<span class="csw-muted">' + esc(t('нет')) + '</span>') +
         '</td><td class="act">' + (a.ip ? '<button class="csw-btn sm" data-act="alert-ban" data-ip="' + esc(a.ip) + '">' + esc(t('Заблокировать')) + '</button>' +
         '<button class="csw-btn sm" data-act="alert-allow" data-ip="' + esc(a.ip) + '">' + esc(t('В белый список')) + '</button>' : '') + '</td></tr>';
     });
@@ -1262,7 +1339,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       var where = t(ZONE_NAMES[r.zone] || r.zone) + (r.header ? ' ' + r.header : '');
       html += '<tr><td class="mono">' + esc(r.slug) + '</td><td>' + esc(where) + ' <span class="csw-muted">' + esc(t(MATCH_NAMES[r.match] || r.match)) + '</span> ' +
         (r.value ? '<span class="csw-mono">' + esc(r.value) + '</span>' : '') + (r.lowercase ? ' <span class="csw-muted">(' + esc(t('без учёта регистра')) + ')</span>' : '') +
-        '</td><td>' + (r.mode === 'observe' ? tag(null, t('наблюдать')) : tag(false, t('блокировать'))) + '</td><td>' + esc(r.comment) +
+        '</td><td>' + (r.mode === 'observe' ? chip(t('наблюдать'), 'warn') : chip(t('блокировать'), 'bad')) + '</td><td>' + esc(r.comment) +
         '</td><td class="act"><button class="csw-btn sm" data-act="cr-edit" data-slug="' + esc(r.slug) + '">' + esc(t('Изменить')) + '</button>' +
         '<button class="csw-btn sm danger" data-act="cr-remove" data-slug="' + esc(r.slug) + '">' + esc(t('Удалить')) + '</button></td></tr>';
     });
@@ -1695,6 +1772,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   });
 
   $root.on('input', '#csw-site-q', renderSites);
+  $root.on('click', '#csw-site-filter button', function () { state.siteFilter = $(this).data('filter'); renderSites(); });
   $root.on('input', '#csw-alert-q', renderAlerts);
   $root.on('input', '#csw-hub-q', renderHub);
   $root.on('change', '#csw-hub-all', loadHub);
