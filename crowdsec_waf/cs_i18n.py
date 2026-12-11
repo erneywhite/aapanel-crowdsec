@@ -164,6 +164,8 @@ EN = {
     'nftables не применил правила: %s': 'nftables did not apply the rules: %s',
     'Правила служебных портов пропали из nftables, восстановить не удалось': 'The service port rules disappeared from nftables and could not be restored',
     'Правила служебных портов снова на месте': 'The service port rules are back',
+    'Защита FTP: коллекция %s': 'FTP protection: collection %s',
+    'Логи MySQL aaPanel подключены: /www/server/data/*.err': 'aaPanel MySQL logs connected: /www/server/data/*.err',
     # cs_dash
     'Нельзя удалить: %s': 'Cannot remove: %s',
     'Блокировка не найдена, возможно, уже истекла': 'Ban not found, it may have expired',

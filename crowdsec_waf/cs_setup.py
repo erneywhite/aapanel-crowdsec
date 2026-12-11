@@ -56,6 +56,28 @@ labels:
 BASE_COLLECTIONS = ['crowdsecurity/linux', 'crowdsecurity/sshd', 'crowdsecurity/nginx',
                     'crowdsecurity/base-http-scenarios', 'crowdsecurity/http-cve',
                     'crowdsecurity/whitelist-good-actors']
+# службы aaPanel: ставим коллекцию и подключаем лог, только если служба есть на сервере
+MYSQL_ACQUIS = '/etc/crowdsec/acquis.d/aapanel-mysql.yaml'
+MYSQL_ACQUIS_TEXT = '''# aaPanel CrowdSec WAF: MySQL error logs written by aaPanel's MySQL
+source: file
+filenames:
+  - /www/server/data/*.err
+labels:
+  type: mysql
+'''
+PUREFTPD_COLLECTION = 'fulljackz/pureftpd'
+
+
+def setup_services():
+    """FTP (pure-ftpd пишет в syslog, его CrowdSec уже читает) и логи MySQL по путям aaPanel."""
+    if os.path.exists('/www/server/pure-ftpd') or os.path.exists('/etc/init.d/pure-ftpd'):
+        if ensure_collections([PUREFTPD_COLLECTION]):
+            say(_('Защита FTP: коллекция %s', PUREFTPD_COLLECTION))
+    if os.path.isdir('/www/server/data'):
+        if ensure_file(MYSQL_ACQUIS, MYSQL_ACQUIS_TEXT):
+            say(_('Логи MySQL aaPanel подключены: /www/server/data/*.err'))
+
+
 APPSEC_COLLECTIONS = ['crowdsecurity/appsec-virtual-patching', 'crowdsecurity/appsec-generic-rules']
 CRS_COLLECTION = 'crowdsecurity/appsec-crs'
 APT_OPTS = ['-o', 'DPkg::Lock::Timeout=300', '-o', 'Dpkg::Options::=--force-confold']
@@ -235,6 +257,7 @@ def setup():
     sh([core.CSCLI, 'hub', 'update'], 300, check=False)
     ensure_collections(BASE_COLLECTIONS)
     ensure_file(ACQUIS_FILE, ACQUIS_TEXT)
+    setup_services()
     core.ensure_allowlist()
     for addr in core.allow_own_addresses():
         say(_('Адрес сервера %s добавлен в белый список', addr))
