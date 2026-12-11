@@ -367,6 +367,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   <section class="csw-sec" data-sec="services">
     <div class="csw-subtabs">
       <button class="on" data-sub="overview">Обзор</button>
+      <button data-sub="panel">aaPanel</button>
       <button data-sub="ssh">SSH</button>
       <button data-sub="ftp">FTP</button>
       <button data-sub="mail">Почта</button>
@@ -378,7 +379,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       <div class="csw-note">Защита службы держится на цепочке: служба работает, CrowdSec знает её сценарии (коллекция), читает её лог, порт не торчит наружу без нужды, а баны режет firewall-баунсер на весь сервер. Где цепочка рвётся, там красная отметка.</div>
       <div id="csw-svc-overview"><div class="csw-empty">Загрузка…</div></div>
     </div>
-    <div class="csw-sub" data-sub="svc" data-also="ssh ftp mail mysql pma">
+    <div class="csw-sub" data-sub="svc" data-also="panel ssh ftp mail mysql pma">
       <div id="csw-svc"><div class="csw-empty">Загрузка…</div></div>
     </div>
     </div>
@@ -635,6 +636,12 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Активные баны': 'Active bans',
     'Активных банов': 'Active bans',
     'Атаки и баны': 'Attacks and bans',
+    'безопасный вход': 'security entrance',
+    'условие бана': 'ban condition',
+    'Запросов мимо безопасного входа': 'Requests past the security entrance',
+    'с {n} адресов, ответ 403': 'from {n} addresses, answered 403',
+    'Кто стучится на порт панели': 'Who knocks on the panel port',
+    'Забанены по условию входа': 'Banned by the login condition',
     'Условие бана': 'Ban condition',
     'Срок бана': 'Ban duration',
     'общее': 'common',
@@ -1454,7 +1461,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   // ---------------------------------------------------------------- службы
 
   function stepName(k) {
-    return { running: t('служба'), collection: t('коллекция'), log: t('лог'), verbosity: t('лог MySQL'), port: t('порт'), firewall: t('баны') }[k] || k;
+    return { running: t('служба'), collection: t('коллекция'), log: t('лог'), verbosity: t('лог MySQL'), port: t('порт'), firewall: t('баны'),
+             entrance: t('безопасный вход'), tfa: '2FA', rule: t('условие бана') }[k] || k;
   }
 
   function chainHtml(steps, sid, full) {
@@ -1592,10 +1600,17 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     state.svcChart['svc-alerts'] = a.hourly;
     var html = '<div class="csw-tiles"><div class="csw-tile"><div class="lbl">' + esc(t('Атак за сутки')) + '</div><div class="num' + (a.alerts ? ' warn' : '') + '">' + fmtNum(a.alerts) + '</div><div class="sub">' +
       esc(t('с {n} адресов', { n: fmtNum(a.ips) })) + '</div></div><div class="csw-tile"><div class="lbl">' + esc(t('Активных банов')) + '</div><div class="num">' + fmtNum(a.bans_total) + '</div><div class="sub">' +
-      esc(t('по сценариям службы')) + '</div></div></div>';
+      esc(t('по сценариям службы')) + '</div></div>' +
+      (state.svc.probes ? '<div class="csw-tile"><div class="lbl">' + esc(t('Запросов мимо безопасного входа')) + '</div><div class="num">' + fmtNum(state.svc.probes.total) +
+        '</div><div class="sub">' + esc(t('с {n} адресов, ответ 403', { n: fmtNum(state.svc.probes.ips) })) + '</div></div>' : '') + '</div>';
     html += '<div class="csw-chart"><div class="csw-legend"><span><span class="csw-key" style="background:var(--st-warn)"></span>' + esc(t('Атаки')) +
       '</span><span class="grow"></span><span>' + esc(t('по часам за сутки')) + '</span></div><div class="csw-chart-plot" data-chart="svc-alerts" data-height="160"></div><div class="csw-tip"></div></div>';
-    html += '<div class="csw-grid2">' + topBlock(t('Сценарии'), namedList(a.scenarios)) + topBlock(t('Адреса'), namedList(a.top_ips, true)) + '</div>';
+    var pr = state.svc.probes;
+    if (pr) {
+      html += '<div class="csw-grid2">' + topBlock(t('Кто стучится на порт панели'), namedList(pr.top_ips, true)) + topBlock(t('Забанены по условию входа'), namedList(a.top_ips, true)) + '</div>';
+    } else {
+      html += '<div class="csw-grid2">' + topBlock(t('Сценарии'), namedList(a.scenarios)) + topBlock(t('Адреса'), namedList(a.top_ips, true)) + '</div>';
+    }
     html += '<h4>' + esc(t('Активные баны')) + '</h4><div class="csw-scroll"><table class="csw-table"><thead><tr><th>IP</th><th>' + esc(t('Сценарий')) + '</th><th>' + esc(t('Страна')) + '</th><th>' + esc(t('Осталось')) + '</th><th></th></tr></thead><tbody>';
     if (!a.bans.length) html += '<tr><td colspan="5" class="csw-empty">' + esc(t('Пусто')) + '</td></tr>';
     a.bans.forEach(function (d) {

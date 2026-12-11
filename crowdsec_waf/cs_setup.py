@@ -10,6 +10,7 @@
   5. регистрация баунсера, Lua-библиотеки, конфиг nginx (nginx -t, при ошибке откат)
 Сайты здесь не включаются: защиту каждого сайта пользователь включает сам.
 """
+import glob
 import os
 import re
 import subprocess
@@ -346,6 +347,9 @@ def uninstall():
         core.run([core.CSCLI, 'bouncers', 'delete', nginx.BOUNCER_NAME], 60)
         # правила плагина: исходные профили назад, свои исключения и appsec-config убираем
         changes = {rules.PARSER: None, rules.APPSEC_CONFIG: None, rules.APPSEC_ACQUIS: None}
+        import cs_services
+        for path in glob.glob(os.path.join(cs_services.SCENARIO_DIR, cs_services.SCENARIO_PREFIX + '*.yaml')):
+            changes[path] = None
         if os.path.exists(rules.PROFILES_ORIGINAL):
             changes[rules.PROFILES] = core.read(rules.PROFILES_ORIGINAL)
         try:
@@ -361,13 +365,21 @@ def uninstall():
     watch.remove_timer()
     restrict.remove()
     restrict.ensure_unit(False)
-    # SSH без плагина снова охраняет fail2ban, если его jail выключали из окна
+    # SSH без плагина: jail fail2ban, выключенный из окна, возвращаем; если fail2ban нет совсем,
+    # SSH остаётся на CrowdSec (он и firewall-баунсер не удаляются) — говорим об этом прямо
     import cs_services
+    import cs_firewall
     if os.path.exists(cs_services.FAIL2BAN_OVERRIDE):
         try:
             cs_services.set_fail2ban(True)
-        except core.CsError:
-            pass
+            say(_('fail2ban снова охраняет SSH'))
+        except core.CsError as e:
+            say(str(e))
+    elif cs_services.fail2ban_status('sshd') is None:
+        if cs_firewall.status().get('service') == 'active':
+            say(_('fail2ban на сервере нет: SSH и дальше охраняет CrowdSec через firewall-баунсер. Если удалите и их, поставьте fail2ban (apt install fail2ban).'))
+        else:
+            say(_('Внимание: ни fail2ban, ни firewall-баунсера нет, перебор паролей SSH никто не блокирует. Поставьте fail2ban (apt install fail2ban) или firewall-баунсер.'))
     say(_('Плагин отключён от nginx. CrowdSec остался установлен.'))
 
 

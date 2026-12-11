@@ -19,6 +19,8 @@ FAIL2BAN_OVERRIDE = '/etc/fail2ban/jail.d/zz-crowdsec-waf.local'
 MYSQL_ACQUIS = '/etc/crowdsec/acquis.d/aapanel-mysql.yaml'
 
 SERVICES = [
+    # вход в саму панель: журнал берётся из её базы, бан по условию ставит сторож (cs_watch)
+    {'id': 'panel', 'title': 'aaPanel', 'units': [], 'collections': [], 'scenarios': ['aapanel/panel-bf'], 'logs': []},
     {'id': 'ssh', 'title': 'SSH', 'units': ['ssh', 'sshd'], 'collections': ['crowdsecurity/sshd'],
      'scenarios': ['crowdsecurity/ssh-bf', 'crowdsecurity/ssh-slow-bf', 'crowdsecurity/ssh-time-based-bf',
                    'crowdsecurity/ssh-cve-2024-6387', 'crowdsecurity/ssh-refused-conn',
@@ -36,6 +38,12 @@ SERVICES = [
      'scenarios': [], 'logs': ['/www/wwwlogs/access.log'], 'ports': [887, 888]},
 ]
 BY_ID = {s['id']: s for s in SERVICES}
+
+
+PANEL = '/www/server/panel'
+PANEL_LOGIN_DB = PANEL + '/data/db/client_info.db'
+PANEL_REQUEST_DIR = PANEL + '/logs/request'
+PANEL_SCENARIO = 'aapanel/panel-bf'
 
 
 def title(svc):
@@ -148,10 +156,60 @@ def read_tail(path, max_bytes):
         return []
 
 
+def panel_logins(since):
+    """Входы в панель из её базы client_info.db (login_type 1 — вход, 0 — отказ). Только чтение."""
+    import sqlite3
+    try:
+        con = sqlite3.connect('file:%s?mode=ro' % PANEL_LOGIN_DB, uri=True, timeout=5)
+        try:
+            rows = con.execute('SELECT remote_addr, login_time, login_type, user_agent FROM client_info '
+                               'WHERE login_time >= ? ORDER BY id DESC LIMIT 5000', (int(since),)).fetchall()
+        finally:
+            con.close()
+    except Exception:
+        return []
+    out = []
+    for ip, ts, typ, ua in rows:
+        browser = ''
+        m = re.search(r'(Firefox|Edg|OPR|Chrome|Safari)/[\d.]+', ua or '')
+        if m:
+            browser = {'Edg': 'Edge', 'OPR': 'Opera'}.get(m.group(1), m.group(1))
+        out.append({'ok': typ == 1, 'ip': ip or '', 'user': '', 'method': browser, 'ts': int(ts or 0)})
+    return out
+
+
+def panel_probes(hours=24, now=None, own=()):
+    """Запросы к порту панели мимо безопасного входа (ответ 403) за сутки: сколько и от кого."""
+    import json
+    now = int(now or time.time())
+    since = now - hours * 3600
+    ips = {}
+    total = 0
+    days = sorted(glob.glob(os.path.join(PANEL_REQUEST_DIR, '*.json')))[-2:]
+    for path in days:
+        for line in read_tail(path, 8 * 1024 * 1024):
+            if ', 403, ' not in line:
+                continue
+            try:
+                row = json.loads(line)
+                ts = int(time.mktime(time.strptime(row[0], '%Y-%m-%d %H:%M:%S')))
+            except (ValueError, IndexError, TypeError):
+                continue
+            ip = (row[1] or '').rsplit(':', 1)[0].strip('[]')
+            if ts < since or row[7] != 403 or ip in own:
+                continue
+            total += 1
+            ips[ip] = ips.get(ip, 0) + 1
+    return {'total': total, 'ips': len(ips),
+            'top_ips': sorted(({'name': k, 'count': v} for k, v in ips.items()), key=lambda x: -x['count'])[:10]}
+
+
 def logins(service, hours=24, now=None, max_bytes=6 * 1024 * 1024):
     """Входы за последние hours часов: список (новые сначала) и сводка."""
     now = int(now or time.time())
     since = now - hours * 3600
+    if service == 'panel':
+        return panel_logins(since)
     items = []
     for path in log_files(LOGIN_FILES.get(service, [])):
         for line in read_tail(path, max_bytes):
@@ -212,6 +270,10 @@ def ftp_ports():
 
 
 def service_ports(svc):
+    if svc['id'] == 'panel':
+        import cs_restrict
+        p = cs_restrict.panel_port()
+        return [p] if p else []
     if svc['id'] == 'ssh':
         return ssh_ports()
     if svc['id'] == 'ftp':
@@ -221,6 +283,8 @@ def service_ports(svc):
 
 def present(svc):
     """Служба установлена на сервере."""
+    if svc['id'] == 'panel':
+        return True
     if svc['id'] == 'pma':
         return os.path.isdir('/www/server/phpmyadmin')
     if svc['id'] == 'ftp':
@@ -234,6 +298,8 @@ def present(svc):
 
 
 def running(svc):
+    if svc['id'] == 'panel':
+        return True  # этот код и выполняется внутри панели
     if svc['id'] == 'pma':
         return core.service_state('nginx') == 'active' or bool(core.run(['pgrep', '-x', 'nginx'], 5)[0] == 0)
     return any(core.service_state(u) == 'active' for u in svc['units'])
@@ -278,11 +344,18 @@ def port_states(ports):
     return out
 
 
+def fail2ban_client():
+    """fail2ban из пакета Ubuntu или сборка aaPanel в её pyenv."""
+    return next((p for p in ('/usr/bin/fail2ban-client', '/usr/local/bin/fail2ban-client', PANEL + '/pyenv/bin/fail2ban-client')
+                 if os.path.exists(p)), None)
+
+
 def fail2ban_status(jail='sshd'):
-    if not os.path.exists('/usr/bin/fail2ban-client'):
+    client = fail2ban_client()
+    if not client or not os.path.isdir('/etc/fail2ban'):
         return None
     disabled = os.path.exists(FAIL2BAN_OVERRIDE)
-    code, out, __ = core.run(['fail2ban-client', 'status', jail], 15)
+    code, out, __ = core.run([client, 'status', jail], 15)
     data = {'service': core.service_state('fail2ban'), 'jail': jail, 'enabled': code == 0, 'disabled_by_plugin': disabled,
             'banned': 0, 'total': 0}
     m = re.search(r'Currently banned:\s*(\d+)', out)
@@ -301,7 +374,7 @@ def set_fail2ban(enabled, jail='sshd'):
             os.remove(FAIL2BAN_OVERRIDE)
     else:
         core.write_atomic(FAIL2BAN_OVERRIDE, '# aaPanel CrowdSec WAF: CrowdSec protects SSH instead of fail2ban\n[%s]\nenabled = false\n' % jail)
-    code, out, err = core.run(['fail2ban-client', 'reload'], 60)
+    code, out, err = core.run([fail2ban_client() or 'fail2ban-client', 'reload'], 60)
     if code != 0:
         raise core.CsError(_('fail2ban не перезагрузился: %s', (err or out).strip()[-300:]))
 
@@ -333,8 +406,35 @@ def set_mysql_verbosity(level):
         raise core.CsError(_('MySQL не принял настройку'))
 
 
+def panel_chain(firewall_active):
+    """Защита входа в панель: безопасный вход, 2FA, порт, своё условие бана, firewall-баунсер.
+    Секрет 2FA не читаем: смотрим только, есть ли файл."""
+    steps = [{'key': 'running', 'ok': True, 'text': _('Служба работает')}]
+    entrance = core.read(PANEL + '/data/admin_path.pl').strip()
+    ok = bool(entrance) and entrance != '/'
+    steps.append({'key': 'entrance', 'ok': ok, 'text': _('Безопасный вход включён') if ok else _('Безопасный вход не задан: страница входа открыта всем')})
+    tfa = os.path.exists(PANEL + '/data/two_step_auth.txt')
+    steps.append({'key': 'tfa', 'ok': tfa, 'text': _('Двухфакторная авторизация включена') if tfa else _('Двухфакторная авторизация выключена')})
+    ports = port_states(service_ports(BY_ID['panel']))
+    exposed = [p for p in ports if p['state'] == 'open']
+    steps.append({'key': 'port', 'ok': None if exposed else True, 'ports': ports,
+                  'text': _('Порты открыты всем: %s', ', '.join(str(p['port']) for p in exposed)) if exposed else _('Порты только для белого списка')})
+    rule = rule_settings().get('panel')
+    steps.append({'key': 'rule', 'ok': True if rule else None,
+                  'text': _('Бан после %d отказов за %d мин', rule['attempts'], rule['minutes']) if rule else _('Своё условие бана не задано')})
+    steps.append({'key': 'firewall', 'ok': firewall_active,
+                  'text': _('Баны действуют на весь сервер (firewall-баунсер)') if firewall_active else
+                  _('Firewall-баунсер не работает: баны по этой службе ничего не блокируют')})
+    return steps
+
+
 def chain(svc, cols=None, acq=None, firewall_active=None):
     """Цепочка защиты одной службы: список шагов {key, ok, text, fix}."""
+    if svc['id'] == 'panel':
+        if firewall_active is None:
+            import cs_firewall
+            firewall_active = cs_firewall.status().get('service') == 'active'
+        return panel_chain(firewall_active)
     cols = installed_collections() if cols is None else cols
     acq = acquisition() if acq is None else acq
     steps = []
@@ -387,9 +487,15 @@ def alert_paths(a):
     return out
 
 
+def scenario_names(svc):
+    if svc['id'] == 'panel':
+        return [PANEL_SCENARIO]
+    return svc['scenarios'] + [SCENARIO_NAME % svc['id']] if svc['scenarios'] else []
+
+
 def matches(svc, a):
     if svc['scenarios']:
-        return (a.get('scenario') or '') in svc['scenarios'] + [SCENARIO_NAME % svc['id']]
+        return (a.get('scenario') or '') in scenario_names(svc)
     return any(fnmatch.fnmatch(p or '', pat) for p in alert_paths(a) for pat in svc['logs'])
 
 
@@ -408,7 +514,7 @@ def attacks(svc, alerts, decisions, now=None, hours=24):
         ip = (a.get('source') or {}).get('ip') or (a.get('source') or {}).get('value') or ''
         if ip:
             ips[ip] = ips.get(ip, 0) + 1
-    names = svc['scenarios'] + [SCENARIO_NAME % svc['id']] if svc['scenarios'] else []
+    names = scenario_names(svc)
     bans = [d for d in decisions or [] if d.get('scenario') in names and d.get('type') == 'ban']
     return {'alerts': len(mine), 'ips': len(ips), 'hourly': hourly,
             'scenarios': sorted(({'name': k, 'count': v} for k, v in scen.items()), key=lambda x: -x['count']),
@@ -441,6 +547,11 @@ SCENARIO_PREFIX = 'aapanel-svc-'
 SCENARIO_NAME = 'aapanel/svc-%s-bf'
 
 
+# у панели условие исполняет сторож, у остальных — сценарий CrowdSec
+RULE_IDS = set(FAIL_FILTERS) | {'panel'}
+LOGIN_IDS = set(LOGIN_RULES) | {'panel'}
+
+
 def rule_settings():
     """{служба: {'attempts', 'minutes', 'duration'}} — условие «N отказов за M минут -> бан на срок»."""
     return dict(core.load_settings().get('service_rules') or {})
@@ -452,7 +563,7 @@ def ban_settings():
 
 def check_rule(service_id, data):
     """Проверяет условие службы. Порог: 2–100 отказов за 1–1440 минут."""
-    if service_id not in FAIL_FILTERS:
+    if service_id not in RULE_IDS:
         raise core.CsError(_('У этой службы нет своих сценариев, её баны идут по общим срокам'))
     try:
         attempts, minutes = int(data.get('attempts')), int(data.get('minutes'))
@@ -512,9 +623,9 @@ def _overview():
             continue
         steps = chain(svc, cols, acq, fw)
         att = attacks(svc, alerts, decisions)
-        li = login_summary(logins(svc['id'])) if svc['id'] in LOGIN_RULES else None
+        li = login_summary(logins(svc['id'])) if svc['id'] in LOGIN_IDS else None
         out.append({'id': svc['id'], 'title': title(svc), 'chain': steps, 'alerts': att['alerts'], 'bans': att['bans_total'],
-                    'logins': li and {'ok': li['ok'], 'fail': li['fail'], 'ips': li['ips']}, 'rule': bans.get(svc['id']), 'rule_possible': svc['id'] in FAIL_FILTERS})
+                    'logins': li and {'ok': li['ok'], 'fail': li['fail'], 'ips': li['ips']}, 'rule': bans.get(svc['id']), 'rule_possible': svc['id'] in RULE_IDS})
     return out
 
 
@@ -522,10 +633,13 @@ def detail(service_id):
     svc = BY_ID.get(service_id)
     if not svc:
         raise core.CsError(_('Неизвестная служба'))
-    data = {'id': svc['id'], 'title': title(svc), 'chain': chain(svc), 'scenarios': svc['scenarios'],
-            'attacks': attacks(svc, load_alerts(), load_decisions()), 
-            'has_logins': svc['id'] in LOGIN_RULES, 'ports': port_states(service_ports(svc)),
-            'rule': rule_settings().get(svc['id']), 'rule_possible': svc['id'] in FAIL_FILTERS}
+    data = {'id': svc['id'], 'title': title(svc), 'chain': chain(svc), 'scenarios': [] if svc['id'] == 'panel' else svc['scenarios'],
+            'attacks': attacks(svc, load_alerts(), load_decisions()),
+            'has_logins': svc['id'] in LOGIN_IDS, 'ports': port_states(service_ports(svc)),
+            'rule': rule_settings().get(svc['id']), 'rule_possible': svc['id'] in RULE_IDS}
+    if svc['id'] == 'panel':
+        own = set(core.public_addresses(core.run(['ip', '-o', 'addr', 'show', 'scope', 'global'], 10)[1]))
+        data['probes'] = panel_probes(own=own)
     if svc['id'] == 'ssh':
         data['fail2ban'] = fail2ban_status('sshd')
     return data
@@ -549,4 +663,46 @@ def ban_scenarios(rules):
         r = (rules or {}).get(svc['id'])
         if r and r.get('duration') and svc['id'] in FAIL_FILTERS:
             out.append((svc['id'], svc['scenarios'] + [SCENARIO_NAME % svc['id']], r['duration']))
+    return out
+
+
+INTERNAL = ['127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', '::1/128', 'fc00::/7', 'fe80::/10']
+
+
+def enforce_panel_rule(now=None, rule=None, allow=None, banned=None, failures=None):
+    """Сторож: адреса с N отказами входа в панель за M минут получают бан CrowdSec на срок условия.
+    Возвращает список забаненных адресов. Свои адреса и белый список не трогает."""
+    import ipaddress
+    import cs_restrict
+    rule = rule or rule_settings().get('panel')
+    if not rule:
+        return []
+    now = int(now or time.time())
+    if failures is None:
+        failures = [i for i in panel_logins(now - rule['minutes'] * 60) if not i['ok']]
+    counts = {}
+    for i in failures:
+        if i['ip']:
+            counts[i['ip']] = counts.get(i['ip'], 0) + 1
+    hits = [ip for ip, n in counts.items() if n >= rule['attempts']]
+    if not hits:
+        return []
+    if allow is None:
+        allow = [x['value'] for x in core.allowlist_items() or []]
+        allow += core.public_addresses(core.run(['ip', '-o', 'addr', 'show', 'scope', 'global'], 10)[1])
+    if banned is None:
+        banned = {d.get('value') for d in load_decisions() if d.get('type') == 'ban'}
+    out = []
+    for ip in hits:
+        try:
+            ipaddress.ip_address(ip)
+        except ValueError:
+            continue
+        # внутренние сети не баним (is_private в новых Python включает и адреса для документации)
+        if ip in banned or cs_restrict.covered(ip, allow + INTERNAL):
+            continue
+        out.append(ip)
+    for ip in out:
+        core.cscli(['decisions', 'add', '--ip', ip, '--duration', rule['duration'], '--type', 'ban',
+                    '--reason', PANEL_SCENARIO], 60)
     return out

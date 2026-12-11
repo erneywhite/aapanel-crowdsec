@@ -92,7 +92,7 @@ def check_service_rules(data):
         raise RulesError(_('Неверные данные'))
     out = {}
     for k, v in data.items():
-        if k in cs_services.FAIL_FILTERS and isinstance(v, dict):
+        if k in cs_services.RULE_IDS and isinstance(v, dict):
             try:
                 out[k] = cs_services.check_rule(k, v)
             except core.CsError as e:

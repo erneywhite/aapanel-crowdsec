@@ -135,6 +135,14 @@ def check(now=None):
                    _('Баунсер в nginx не запустился: %s', (init or {}).get('text', '')[:200]),
                    _('Баунсер в nginx снова работает'))
 
+    # условие бана для входа в панель исполняет сторож: у панели нет лога для CrowdSec
+    if core.installed():
+        try:
+            import cs_services
+            cs_services.enforce_panel_rule(now)
+        except Exception:
+            pass
+
     import cs_restrict
     rst = cs_restrict.settings()
     if rst['ports'] or rst['closed']:

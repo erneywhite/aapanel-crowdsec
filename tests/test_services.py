@@ -112,5 +112,25 @@ class Profiles(unittest.TestCase):
         self.assertIn('leakspeed: "1200s"', mail)
 
 
+class Panel(unittest.TestCase):
+
+    def test_enforce(self):
+        from unittest import mock
+        now = 1797000000
+        rule = {'attempts': 3, 'minutes': 10, 'duration': '24h'}
+        f = [{'ok': False, 'ip': '203.0.113.5'}] * 3 + [{'ok': False, 'ip': '203.0.113.6'}] * 2 + \
+            [{'ok': False, 'ip': '198.51.100.7'}] * 5 + [{'ok': False, 'ip': '10.0.0.5'}] * 5 + [{'ok': False, 'ip': '203.0.113.9'}] * 4
+        with mock.patch.object(sv.core, 'cscli') as c:
+            out = sv.enforce_panel_rule(now, rule, allow=['198.51.100.0/24'], banned={'203.0.113.9'}, failures=f)
+        self.assertEqual(out, ['203.0.113.5'])
+        args = c.call_args[0][0]
+        self.assertEqual(args[:3], ['decisions', 'add', '--ip'])
+        self.assertIn('aapanel/panel-bf', args)
+        self.assertIn('24h', args)
+        self.assertEqual(sv.check_rule('panel', {'attempts': 3, 'minutes': 10, 'duration': '24h'})['attempts'], 3)
+        self.assertEqual(sv.scenario_names(sv.BY_ID['panel']), ['aapanel/panel-bf'])
+        self.assertEqual(sv.ban_scenarios({'panel': rule}), [])
+
+
 if __name__ == '__main__':
     unittest.main()
