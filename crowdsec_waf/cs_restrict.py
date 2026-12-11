@@ -309,7 +309,8 @@ def overview():
     for key, r in rows.items():
         r.setdefault('ufw', [])
         r.setdefault('containers', [])
-        r['listening'] = bool(r.get('procs')) or bool(r.get('containers'))
+        # сокет без процесса (WireGuard в ядре) тоже слушает
+        r['listening'] = bool(r.get('procs')) or bool(r.get('containers')) or bool(r.get('binds'))
         lo, hi = port_range(key)
         r['state'] = 'closed' if any(port_range(p) == (lo, hi) for p in st['closed']) else \
             'allow' if any(port_range(p) == (lo, hi) for p in st['ports']) else 'open'

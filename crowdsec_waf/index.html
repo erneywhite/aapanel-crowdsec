@@ -58,6 +58,23 @@ html.dark .csw{
 .cnt{display:inline-block;min-width:18px;padding:0 5px;margin-left:5px;border-radius:9px;
   font-size:11px;line-height:17px;text-align:center;background:var(--a-accent);color:#fff;font-weight:400}
 .csw *{box-sizing:border-box}
+.csw-pop{overflow-y:auto;overscroll-behavior:contain}
+/* таблицы с разделителями колонок и крупнее: обзор служб, открытые порты */
+.csw-grid-t td,.csw-grid-t th{border-left:1px solid var(--a-border)}
+.csw-grid-t td:first-child,.csw-grid-t th:first-child{border-left:0}
+.csw-big{font-size:14px}
+.csw-big td,.csw-big th{padding:10px 12px;vertical-align:middle}
+.csw-big th{font-size:13px}
+.csw-big .csw-muted.sm,.csw-big .sm{font-size:12px}
+.csw-st{white-space:nowrap}
+.csw-st .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:0;background:var(--st-mute)}
+.csw-st.ok .dot{background:var(--st-ok)}
+.csw-st.warn .dot{background:var(--st-warn)}
+.csw-st.bad .dot{background:var(--st-bad)}
+.csw-st.bad{color:var(--st-bad)}
+.csw-table tr.csw-group td{background:var(--a-bg-soft);font-weight:600;font-size:13px;padding:6px 12px}
+.csw-table tr.is-prot td:first-child{box-shadow:inset 3px 0 0 var(--st-ok)}
+.csw-table tr.is-closed td:first-child{box-shadow:inset 3px 0 0 var(--st-bad)}
 .csw-status{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px 12px;
   border:1px solid var(--a-border);border-radius:6px;background:var(--a-bg-soft);margin-bottom:12px}
 .csw-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--st-ok);margin-right:6px}
@@ -126,7 +143,7 @@ html.dark .csw{
 .csw-section{margin-top:18px}
 .csw-section h4{margin:0 0 8px;font-size:13px}
 .csw-seg{display:inline-flex;border:1px solid var(--a-border);border-radius:4px;overflow:hidden}
-.csw-seg button{border:0;background:var(--a-bg);color:var(--a-text);padding:5px 14px;font-size:12px;cursor:pointer}
+.csw-seg button{white-space:nowrap;border:0;background:var(--a-bg);color:var(--a-text);padding:5px 14px;font-size:12px;cursor:pointer}
 .csw-seg button+button{border-left:1px solid var(--a-border)}
 .csw-seg button.on{background:var(--a-accent);color:#fff}
 .csw-seg button:disabled{opacity:.45;cursor:not-allowed}
@@ -614,6 +631,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Активные баны': 'Active bans',
     'Активных банов': 'Active bans',
     'Атаки и баны': 'Attacks and bans',
+    'вход под логином {u}': 'login as {u}',
     'по часам за сутки': 'by hour, last 24 hours',
     'Бан 24ч': 'Ban 24h',
     'Банов': 'Bans',
@@ -632,7 +650,6 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Свой срок для сценариев этой службы. Пусто: общие сроки из «Защиты → Сроки и капча».': 'A duration of its own for this service\'s scenarios. Empty: the common durations from Protection → Durations and captcha.',
     'Способ': 'Method',
     'Успешных входов': 'Successful logins',
-    'Цепочка защиты': 'Protection chain',
     'Чаще всего пробуют адреса': 'Most active addresses',
     'Чаще всего пробуют логины': 'Most tried logins',
     'банов сейчас: {n}, всего: {m}': 'bans now: {n}, total: {m}',
@@ -817,13 +834,29 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Кто слушает': 'Listener',
     'Доступ': 'Access',
     'ядро': 'kernel',
-    'никто не слушает': 'nothing listens',
+    'Примечание': 'Note',
+    'Службы сервера': 'Server services',
+    'Контейнеры Docker': 'Docker containers',
+    'Открыты в ufw, но никто не слушает': 'Open in ufw, nothing listens',
+    'Видны только изнутри': 'Visible from inside only',
+    'Работа': 'Running',
+    'Коллекция': 'Collection',
+    'Лог': 'Log',
+    'Баны': 'Bans',
+    'без входов': 'no logins',
+    'не читается': 'not read',
+    'читается': 'read',
+    'остановлена': 'stopped',
+    'есть': 'yes',
+    'открыт всем': 'open to everyone',
+    'весь сервер': 'whole server',
+    'не работает': 'not running',
     'всем': 'everyone',
     'не пускает': 'blocked',
     'белый список': 'allowlist',
     'закрыт': 'closed',
     'слушает только 127.0.0.1, снаружи не виден': 'listens on 127.0.0.1 only, not visible from outside',
-    'ufw открывает порт, который никто не слушает: правило можно убрать в «Безопасности» панели': 'ufw opens a port nothing listens on: you can remove the rule in the panel\'s Security page',
+    'правило ufw можно убрать в «Безопасности» панели': 'the ufw rule can be removed in the panel\'s Security page',
     'SSH и порт панели можно оставить только белому списку': 'SSH and the panel port can only be limited to the allowlist',
     'правила действуют': 'rules active',
     'правил нет в nftables': 'rules missing from nftables',
@@ -1435,15 +1468,33 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     }, function () {});
   }
 
+  // Короткое состояние звена для колонки обзора; полный текст в подсказке
+  function stepCell(steps, key) {
+    var c = steps.filter(function (x) { return x.key === key; })[0];
+    if (!c) return '<td class="csw-muted">—</td>';
+    var ok = c.ok, text = c.text, label;
+    if (key === 'log') {
+      var v = steps.filter(function (x) { return x.key === 'verbosity'; })[0];
+      if (v && v.ok === false && ok !== false) { ok = false; text += '. ' + v.text; }
+      label = ok === false ? (v && v.ok === false && c.ok !== false ? t('без входов') : t('не читается')) : t('читается');
+    } else if (key === 'running') label = ok ? t('работает') : t('остановлена');
+    else if (key === 'collection') label = ok ? t('есть') : t('нет');
+    else if (key === 'port') label = ok === true ? t('белый список') : t('открыт всем');
+    else label = ok ? t('весь сервер') : t('не работает');
+    var cls = ok === true ? 'ok' : ok === false ? 'bad' : 'warn';
+    return '<td class="csw-st ' + cls + '" title="' + esc(text) + '"><span class="dot"></span>' + esc(label) + '</td>';
+  }
+
   function renderServices() {
     var list = state.services || [];
     if (!list.length) { $('#csw-svc-overview').html('<div class="csw-empty">' + esc(t('Пусто')) + '</div>'); return; }
-    var html = '<div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('Служба')) + '</th><th>' + esc(t('Цепочка защиты')) + '</th><th class="num">' +
+    var html = '<div class="csw-scroll"><table class="csw-table csw-grid-t csw-big"><thead><tr><th>' + esc(t('Служба')) + '</th><th>' + esc(t('Работа')) + '</th><th>' +
+      esc(t('Коллекция')) + '</th><th>' + esc(t('Лог')) + '</th><th>' + esc(t('Порт')) + '</th><th>' + esc(t('Баны')) + '</th><th class="num">' +
       esc(t('Неудачных входов')) + '</th><th class="num">' + esc(t('Атак за сутки')) + '</th><th class="num">' + esc(t('Банов')) + '</th><th>' + esc(t('Срок бана')) + '</th></tr></thead><tbody>';
     list.forEach(function (x) {
-      var broken = x.chain.some(function (c) { return c.ok === false; });
-      html += '<tr class="click' + (broken ? '' : ' is-prot') + '" data-svc-go="' + esc(x.id) + '"><td><b>' + esc(x.title) + '</b></td><td>' + chainHtml(x.chain, x.id, false) + '</td><td class="num">' +
-        (x.logins ? fmtNum(x.logins.fail) + (x.logins.ips ? ' <span class="csw-muted">' + esc(t('с {n} адресов', { n: fmtNum(x.logins.ips) })) + '</span>' : '') : '<span class="csw-muted">—</span>') +
+      html += '<tr class="click" data-svc-go="' + esc(x.id) + '"><td><b>' + esc(x.title) + '</b></td>' +
+        ['running', 'collection', 'log', 'port', 'firewall'].map(function (k) { return stepCell(x.chain, k); }).join('') + '<td class="num">' +
+        (x.logins ? fmtNum(x.logins.fail) + (x.logins.ips ? '<div class="csw-muted sm">' + esc(t('с {n} адресов', { n: fmtNum(x.logins.ips) })) + '</div>' : '') : '<span class="csw-muted">—</span>') +
         '</td><td class="num">' + fmtNum(x.alerts) + '</td><td class="num">' + fmtNum(x.bans) + '</td><td>' + (x.ban_duration ? esc(x.ban_duration) : '<span class="csw-muted">' + esc(t('общий')) + '</span>') + '</td></tr>';
     });
     $('#csw-svc-overview').html(html + '</tbody></table></div>');
@@ -1588,36 +1639,52 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       (d.dropped != null && n.allow + n.closed ? '<span class="csw-muted">' + esc(t('отброшено пакетов: {n}', { n: fmtNum(d.dropped) })) + '</span>' : '') +
       '<span class="grow"></span><span class="csw-muted">' + esc(t('Ваш адрес {ip}', { ip: d.my_ip || '?' })) + '</span>' +
       (d.my_ip_allowed ? tag(true, t('в белом списке')) : tag(false, t('не в белом списке'))) + '</div>';
-    html += '<div class="csw-scroll"><table class="csw-table"><thead><tr><th class="num">' + esc(t('Порт')) + '</th><th>' + esc(t('Служба')) + '</th><th>' + esc(t('Кто слушает')) +
-      '</th><th>ufw</th><th>' + esc(t('Доступ')) + '</th></tr></thead><tbody>';
-    d.rows.forEach(function (x) {
-      var who = '', note = '', lock = false;
-      if (x.containers && x.containers.length) {
-        who = x.containers.map(function (c) { return chip('Docker') + ' ' + esc(c.name) + ' <span class="csw-muted">' + esc(c.bind + ' · ' + c.proto) + '</span>'; }).join('<br>');
-      } else if (x.procs && x.procs.length) {
-        who = esc(x.procs.join(', ')) + ' <span class="csw-muted">' + esc((x.binds || []).join(', ')) + '</span>';
-      } else if (x.binds && x.binds.length) {
-        who = '<span class="csw-muted">' + esc(t('ядро') + ' · ' + x.binds.join(', ')) + '</span>';
-      } else {
-        who = '<span class="csw-muted">' + esc(t('никто не слушает')) + '</span>';
-      }
-      var ufw = (x.ufw || []).length ? x.ufw.map(function (u) {
-        return esc(u.action === 'ALLOW' && /^Anywhere/.test(u.from) ? t('всем') : (u.action === 'ALLOW' ? '' : u.action + ' ') + u.from);
-      }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(', ') : '<span class="csw-muted">' + esc(t('не пускает')) + '</span>';
-      if (x.forbidden) { note = t('порт сайтов: закрывается защитой сайтов'); lock = true; }
-      else if (x.docker && !x.local_only) { note = t('порт Docker: идёт мимо input, так не закрыть. Опубликуйте контейнер на 127.0.0.1.'); lock = true; }
-      else if (x.local_only) { note = t('слушает только 127.0.0.1, снаружи не виден'); lock = true; }
-      else if (!x.listening && x.state === 'open' && (x.ufw || []).length && typeof x.port === 'number') note = t('ufw открывает порт, который никто не слушает: правило можно убрать в «Безопасности» панели');
-      else if (x.critical) note = t('закрыв его не с того адреса, можно потерять доступ');
-      var opts = [['open', t('всем')], ['allow', t('белый список')], ['closed', t('закрыт')]];
-      var seg = lock ? '' : '<div class="csw-seg">' + opts.map(function (o) {
-        var dis = o[0] === 'closed' && x.critical;
-        return '<button data-port-state="' + o[0] + '" data-port="' + esc(String(x.port)) + '"' + (x.critical ? ' data-critical="1"' : '') +
-          (x.state === o[0] ? ' class="on"' : '') + (dis ? ' disabled title="' + esc(t('SSH и порт панели можно оставить только белому списку')) + '"' : '') + '>' + esc(o[1]) + '</button>';
-      }).join('') + '</div>';
-      html += '<tr class="csw-site' + (x.state === 'allow' ? ' is-prot' : x.state === 'closed' ? ' is-closed' : '') + '"><td class="num"><b>' + esc(String(x.port)) + '</b> <span class="csw-muted">' + esc((x.proto || []).join('/')) + '</span></td><td>' +
-        esc(x.name || '—') + (x.critical ? ' ' + chip(t('критичный'), 'warn') : '') + '</td><td>' + who + '</td><td>' + ufw + '</td><td>' + seg +
-        (note ? '<div class="csw-muted" style="font-size:12px;margin-top:4px">' + esc(note) + '</div>' : '') + '</td></tr>';
+    html += '<div class="csw-scroll"><table class="csw-table csw-grid-t csw-big"><thead><tr><th class="num">' + esc(t('Порт')) + '</th><th>' + esc(t('Служба')) + '</th><th>' + esc(t('Кто слушает')) +
+      '</th><th>ufw</th><th>' + esc(t('Доступ')) + '</th><th>' + esc(t('Примечание')) + '</th></tr></thead><tbody>';
+    // группы: что реально слушает сервер, контейнеры, правила ufw без службы, только локальное
+    var groups = [['svc', t('Службы сервера')], ['docker', t('Контейнеры Docker')], ['idle', t('Открыты в ufw, но никто не слушает')], ['local', t('Видны только изнутри')]];
+    function groupOf(x) {
+      if (x.local_only || (!x.docker && !(x.ufw || []).length && x.state === 'open' && x.listening && !x.forbidden && !x.critical && x.binds && x.binds.every(function (b) { return /^127\.|^::1$|^\[::1\]$/.test(b); }))) return 'local';
+      if (x.docker) return 'docker';
+      if (!x.listening) return 'idle';
+      return 'svc';
+    }
+    groups.forEach(function (g) {
+      var rows = d.rows.filter(function (x) { return groupOf(x) === g[0]; });
+      if (!rows.length) return;
+      // одна подсказка на всю группу Docker вместо повтора в каждой строке
+      var gnote = g[0] === 'docker' ? t('порт Docker: идёт мимо input, так не закрыть. Опубликуйте контейнер на 127.0.0.1.') :
+        g[0] === 'idle' ? t('правило ufw можно убрать в «Безопасности» панели') : '';
+      html += '<tr class="csw-group"><td colspan="6">' + esc(g[1]) + ' <span class="csw-muted">' + rows.length + '</span>' +
+        (gnote ? '<span class="csw-muted sm" style="font-weight:400;margin-left:12px">' + esc(gnote) + '</span>' : '') + '</td></tr>';
+      rows.forEach(function (x) {
+        var who, note = '', lock = false;
+        if (x.containers && x.containers.length) {
+          who = x.containers.map(function (c) { return esc(c.name) + ' <span class="csw-muted sm">' + esc(c.bind + ' · ' + c.proto) + '</span>'; }).join('<br>');
+        } else if (x.procs && x.procs.length) {
+          who = esc(x.procs.join(', ')) + ' <span class="csw-muted sm">' + esc((x.binds || []).join(', ')) + '</span>';
+        } else if (x.binds && x.binds.length) {
+          who = '<span class="csw-muted">' + esc(t('ядро') + ' · ' + x.binds.join(', ')) + '</span>';
+        } else {
+          who = '<span class="csw-muted">—</span>';
+        }
+        var ufw = (x.ufw || []).length ? x.ufw.map(function (u) {
+          return esc(u.action === 'ALLOW' && /^Anywhere/.test(u.from) ? t('всем') : (u.action === 'ALLOW' ? '' : u.action + ' ') + u.from);
+        }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(', ') : '<span class="csw-muted">' + esc(t('не пускает')) + '</span>';
+        if (x.forbidden) { note = t('порт сайтов: закрывается защитой сайтов'); lock = true; }
+        else if (x.docker && !x.local_only) lock = true;
+        else if (x.local_only) { note = t('слушает только 127.0.0.1, снаружи не виден'); lock = true; }
+        else if (x.critical) note = t('закрыв его не с того адреса, можно потерять доступ');
+        var opts = [['open', t('всем')], ['allow', t('белый список')], ['closed', t('закрыт')]];
+        var seg = lock ? '<span class="csw-muted">—</span>' : '<div class="csw-seg">' + opts.map(function (o) {
+          var dis = o[0] === 'closed' && x.critical;
+          return '<button data-port-state="' + o[0] + '" data-port="' + esc(String(x.port)) + '"' + (x.critical ? ' data-critical="1"' : '') +
+            (x.state === o[0] ? ' class="on"' : '') + (dis ? ' disabled title="' + esc(t('SSH и порт панели можно оставить только белому списку')) + '"' : '') + '>' + esc(o[1]) + '</button>';
+        }).join('') + '</div>';
+        html += '<tr class="' + (x.state === 'allow' ? 'is-prot' : x.state === 'closed' ? 'is-closed' : '') + '"><td class="num" style="white-space:nowrap"><b>' + esc(String(x.port)) + '</b> <span class="csw-muted sm">' +
+          esc((x.proto || []).join('/')) + '</span></td><td>' + esc(x.name || '—') + (x.critical ? ' ' + chip(t('критичный'), 'warn') : '') + '</td><td>' + who + '</td><td>' + ufw + '</td><td>' + seg +
+          '</td><td class="csw-muted sm">' + esc(note) + '</td></tr>';
+      });
     });
     $('#csw-ports').html(html + '</tbody></table></div>');
   }
@@ -1794,8 +1861,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
         });
         html += '</tbody></table></div>';
       }
-      layer.open({ type: 1, title: t('Атака #{id}', { id: a.id }), area: ['760px', 'auto'], maxHeight: window.innerHeight - 120,
-        shadeClose: true, content: html + '</div>' });
+      layer.open({ type: 1, title: t('Атака #{id}', { id: a.id }), area: ['760px', 'auto'],
+        shadeClose: true, content: popWrap(html + '</div>', 120) });
     }, function () {});
   }
 
@@ -2104,6 +2171,11 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 
   var CLS_LABEL = { human: 'человек', bot: 'бот', service: 'служебный' };
 
+  // Высоту всплывающего окна держит своя обёртка с прокруткой: layer в панели игнорирует maxHeight
+  function popWrap(html, gap) {
+    return '<div class="csw-pop" style="max-height:' + Math.max(240, window.innerHeight - gap - 60) + 'px">' + html + '</div>';
+  }
+
   function showIp(ip) {
     busy(api('ip_info', { ip: ip })).then(function (res) {
       var d = res.data, html = '<div class="csw csw-dlg" style="min-height:0">';
@@ -2145,7 +2217,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
         html += '<h4>' + esc(t('Запросы, за которые сработали правила')) + '</h4><div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('Время')) + '</th><th>' + esc(t('Сайт')) +
           '</th><th>' + esc(t('Запрос')) + '</th><th>' + esc(t('Код')) + '</th><th>User-Agent</th></tr></thead><tbody>';
         d.events.forEach(function (e) {
-          var req = [e.http_verb, e.http_path].filter(Boolean).join(' ') || e.rule_name || e.target_user || '';
+          var req = [e.http_verb, e.http_path].filter(Boolean).join(' ') || e.rule_name || (e.target_user ? t('вход под логином {u}', { u: e.target_user }) : '');
           html += '<tr><td class="csw-muted" style="white-space:nowrap">' + esc(fmtTime(parseTime(e.time))) + '</td><td>' + esc(e.site || '') + '</td><td class="mono">' + esc(req) +
             (e.rule_name && e.http_path ? '<div class="csw-muted">' + esc(e.rule_name) + '</div>' : '') + '</td><td>' + esc(e.http_status || '') + '</td><td class="mono">' + esc(e.http_user_agent || '') + '</td></tr>';
         });
@@ -2165,7 +2237,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       if (state.ipLayer) layer.close(state.ipLayer);
       state.ipCard = d.ip;
       state.ipLayer = layer.open({ type: 1, title: t('Адрес {ip}', { ip: d.ip }), area: [Math.min(1000, window.innerWidth - 60) + 'px', 'auto'],
-        maxHeight: window.innerHeight - 100, shadeClose: true, content: html, end: function () { state.ipLayer = null; } });
+        shadeClose: true, content: popWrap(html, 100), end: function () { state.ipLayer = null; } });
     }, function () {});
   }
 
