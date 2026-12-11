@@ -36,9 +36,41 @@ KNOWN = {20: 'FTP data', 21: 'FTP', 22: 'SSH', 25: 'SMTP', 110: 'POP3', 143: 'IM
 
 
 def settings():
-    d = {'ports': []}
+    """ports: только белый список; closed: закрыто для всех, кроме внутренних сетей и самого сервера."""
+    d = {'ports': [], 'closed': []}
     d.update(core.load_settings().get('restrict') or {})
     return d
+
+
+def port_range(p):
+    """22 -> (22, 22); '39000-40000' -> (39000, 40000)."""
+    if isinstance(p, int):
+        return p, p
+    a, __, b = str(p).partition('-')
+    return int(a), int(b or a)
+
+
+def touches(p, ports):
+    lo, hi = port_range(p)
+    return [x for x in ports if lo <= x <= hi]
+
+
+def critical_in(ports):
+    """Критичные порты (SSH, панель), которые попадают в список номеров и диапазонов."""
+    crit = critical_ports()
+    return sorted({c for p in ports for c in touches(p, crit)})
+
+
+def set_state(st, port, state):
+    """Новые списки (ports, closed) после смены состояния одного порта или диапазона."""
+    key = port_range(port)
+    ports = [p for p in st['ports'] if port_range(p) != key]
+    closed = [p for p in st['closed'] if port_range(p) != key]
+    if state == 'allow':
+        ports.append(port)
+    elif state == 'closed':
+        closed.append(port)
+    return check_ports(ports), check_ports(closed)
 
 
 def panel_port():
@@ -58,19 +90,21 @@ def critical_ports():
 
 
 def check_ports(ports):
+    """Номера и диапазоны «a-b». Возвращает отсортированный список int и строк диапазонов."""
     out = []
     for p in ports:
-        try:
-            p = int(p)
-        except (TypeError, ValueError):
+        m = re.match(r'^\s*(\d{1,5})(?:\s*[-:]\s*(\d{1,5}))?\s*$', str(p))
+        if not m:
             raise core.CsError(_('Неверный порт: %s', p))
-        if not 1 <= p <= 65535:
+        lo, hi = int(m.group(1)), int(m.group(2) or m.group(1))
+        if not (1 <= lo <= hi <= 65535):
             raise core.CsError(_('Неверный порт: %s', p))
-        if p in FORBIDDEN:
-            raise core.CsError(_('Порт %d обслуживает сайты, его здесь не закрыть: включайте защиту сайтов', p))
-        if p not in out:
-            out.append(p)
-    return sorted(out)[:64]
+        if any(lo <= f <= hi for f in FORBIDDEN):
+            raise core.CsError(_('Порт %d обслуживает сайты, его здесь не закрыть: включайте защиту сайтов', [f for f in FORBIDDEN if lo <= f <= hi][0]))
+        v = lo if lo == hi else '%d-%d' % (lo, hi)
+        if v not in out:
+            out.append(v)
+    return sorted(out, key=lambda x: port_range(x))[:64]
 
 
 def covered(ip, entries):
@@ -99,26 +133,32 @@ def allow_entries(allowlist, own):
     return v4, v6
 
 
-def render(ports, v4, v6):
-    """Скрипт для nft -f: таблица создаётся, очищается и описывается заново одним проходом."""
-    plist = ', '.join(str(p) for p in ports)
-    return '\n'.join([
-        'add table inet %s' % TABLE,
-        'flush table inet %s' % TABLE,
-        'table inet %s {' % TABLE,
-        '    set allow4 { type ipv4_addr; flags interval; auto-merge; elements = { %s } }' % ', '.join(v4),
-        '    set allow6 { type ipv6_addr; flags interval; auto-merge; elements = { %s } }' % ', '.join(v6),
-        '    set ports { type inet_service; elements = { %s } }' % plist,
-        '    chain input {',
-        '        type filter hook input priority -5; policy accept;',
-        '        tcp dport @ports ip saddr != @allow4 counter drop',
-        '        tcp dport @ports ip6 saddr != @allow6 counter drop',
-        '        udp dport @ports ip saddr != @allow4 counter drop',
-        '        udp dport @ports ip6 saddr != @allow6 counter drop',
-        '    }',
-        '}',
-        '',
-    ])
+def _set(name, typ, items):
+    """Набор nftables; пустой набор объявляется без elements (пустой список nft не принимает)."""
+    body = 'type %s; flags interval; auto-merge;' % typ
+    if items:
+        body += ' elements = { %s }' % ', '.join(str(i) for i in items)
+    return '    set %s { %s }' % (name, body)
+
+
+def render(ports, v4, v6, closed=(), int4=None, int6=None):
+    """Скрипт для nft -f: таблица создаётся, очищается и описывается заново одним проходом.
+    ports — только белый список (allow4/allow6), closed — только внутренние сети и сам сервер (int4/int6)."""
+    int4 = v4 if int4 is None else int4
+    int6 = v6 if int6 is None else int6
+    # add + delete + описание в одном nft -f идут одной транзакцией: окна без правил нет,
+    # а наборы пересоздаются с новыми флагами (flush table их не удаляет)
+    lines = ['add table inet %s' % TABLE, 'delete table inet %s' % TABLE, 'table inet %s {' % TABLE,
+             _set('allow4', 'ipv4_addr', v4), _set('allow6', 'ipv6_addr', v6),
+             _set('int4', 'ipv4_addr', int4), _set('int6', 'ipv6_addr', int6),
+             _set('ports', 'inet_service', ports), _set('closed', 'inet_service', closed),
+             '    chain input {', '        type filter hook input priority -5; policy accept;']
+    for setname, a4, a6 in (('closed', 'int4', 'int6'), ('ports', 'allow4', 'allow6')):
+        for proto in ('tcp', 'udp'):
+            lines.append('        %s dport @%s ip saddr != @%s counter drop' % (proto, setname, a4))
+            lines.append('        %s dport @%s ip6 saddr != @%s counter drop' % (proto, setname, a6))
+    lines += ['    }', '}', '']
+    return '\n'.join(lines)
 
 
 def dropped():
@@ -139,16 +179,20 @@ def remove():
         core.run(['nft', 'delete', 'table', 'inet', TABLE], 20)
 
 
-def apply(ports=None):
+def apply(ports=None, closed=None):
     """Пересобирает таблицу по настройкам и текущему белому списку. Без портов таблицы нет."""
-    ports = settings()['ports'] if ports is None else ports
-    if not ports:
+    st = settings()
+    ports = st['ports'] if ports is None else ports
+    closed = st['closed'] if closed is None else closed
+    if not ports and not closed:
         remove()
         return
     allow = [i['value'] for i in core.allowlist_items() or []] if core.installed() else []
     __, out, __ = core.run(['ip', '-o', 'addr', 'show', 'scope', 'global'], 10)
-    v4, v6 = allow_entries(allow, core.public_addresses(out))
-    text = render(ports, v4, v6)
+    own = core.public_addresses(out)
+    v4, v6 = allow_entries(allow, own)
+    int4, int6 = allow_entries([], own)
+    text = render(ports, v4, v6, closed, int4, int6)
     fd, path = tempfile.mkstemp(prefix='csw-nft-', suffix='.nft')
     try:
         with os.fdopen(fd, 'w') as f:
@@ -179,9 +223,10 @@ def listening():
         if host.startswith('127.') or host in ('::1', '::ffff:127.0.0.1') or host.startswith('::ffff:127.'):
             continue
         procs = re.findall(r'\("([^"]+)"', line)
-        x = ports.setdefault(port, {'port': port, 'proto': set(), 'procs': set()})
+        x = ports.setdefault(port, {'port': port, 'proto': set(), 'procs': set(), 'binds': set()})
         x['proto'].add('udp' if proto.startswith('udp') else 'tcp')
         x['procs'].update(procs)
+        x['binds'].add(host or '*')
     pp = panel_port()
     out = []
     for p in sorted(ports):
@@ -189,8 +234,86 @@ def listening():
         name = 'aaPanel' if p == pp else KNOWN.get(p, '')
         docker = 'docker-proxy' in x['procs']
         out.append({'port': p, 'proto': sorted(x['proto']), 'procs': sorted(x['procs']), 'name': name,
-                    'docker': docker, 'forbidden': p in FORBIDDEN, 'critical': p in critical_ports()})
+                    'binds': sorted(x['binds']), 'docker': docker, 'forbidden': p in FORBIDDEN, 'critical': p in critical_ports()})
     return out
+
+
+def range_name(lo, hi):
+    """Диапазон пассивных портов pure-ftpd из его конфига aaPanel."""
+    try:
+        with open('/www/server/pure-ftpd/etc/pure-ftpd.conf') as f:
+            m = re.search(r'^PassivePortRange\s+(\d+)\s+(\d+)', f.read(), re.M)
+        if m and (int(m.group(1)), int(m.group(2))) == (lo, hi):
+            return 'FTP passive'
+    except OSError:
+        pass
+    return ''
+
+
+def parse_ufw(text):
+    """Строки `ufw status`: {'22': [{'action': 'ALLOW', 'from': 'Anywhere', 'proto': 'tcp'}], '39000-40000': [...]}."""
+    rules = {}
+    for line in text.splitlines():
+        if re.search(r'\b(ALLOW|DENY|REJECT|LIMIT) OUT\b', line):
+            continue  # исходящие правила к открытым наружу портам отношения не имеют
+        m = re.match(r'^(\d{1,5}(?::\d{1,5})?)(?:/(tcp|udp))?(\s+\(v6\))?\s+(ALLOW|DENY|REJECT|LIMIT)(?: IN)?\s+(.+?)\s*$', line)
+        if not m:
+            continue
+        key = m.group(1).replace(':', '-')
+        src = m.group(5).replace(' (v6)', '').strip()
+        item = {'action': m.group(4), 'from': src, 'proto': m.group(2) or 'tcp/udp'}
+        if item not in rules.setdefault(key, []):
+            rules[key].append(item)
+    return rules
+
+
+def parse_docker(text):
+    """`docker ps --format '{{.Names}}|{{.Ports}}'`: {порт: [{'name', 'proto', 'bind'}]}."""
+    out = {}
+    for line in text.splitlines():
+        name, __, ports = line.partition('|')
+        for m in re.finditer(r'\[?([0-9a-fA-F.:]*)\]?:(\d+)->(\d+)/(tcp|udp)', ports):
+            item = {'name': name.strip(), 'proto': m.group(4), 'bind': m.group(1) or '*'}
+            lst = out.setdefault(int(m.group(2)), [])
+            if not any(i['name'] == item['name'] and i['proto'] == item['proto'] for i in lst):
+                lst.append(item)
+    return out
+
+
+def overview():
+    """Сводка открытых портов: сокеты, правила ufw и публикации Docker в одной таблице."""
+    rows = {}
+    for x in listening():
+        rows[str(x['port'])] = dict(x, ufw=[], containers=[])
+    __, ufw_out, __ = core.run(['ufw', 'status'], 20)
+    for key, rules in parse_ufw(ufw_out).items():
+        lo, hi = port_range(key)
+        r = rows.get(key)
+        if r is None:
+            r = rows[key] = {'port': key if lo != hi else lo, 'proto': sorted({u['proto'] for u in rules}), 'procs': [], 'name': KNOWN.get(lo, '') if lo == hi else range_name(lo, hi),
+                             'binds': [], 'docker': False, 'forbidden': any(lo <= f <= hi for f in FORBIDDEN),
+                             'critical': any(lo <= c <= hi for c in critical_ports()), 'containers': []}
+        r['ufw'] = rules
+    code, dk, __ = core.run(['docker', 'ps', '--format', '{{.Names}}|{{.Ports}}'], 20)
+    if code == 0:
+        for port, items in parse_docker(dk).items():
+            r = rows.get(str(port))
+            if r is None:
+                r = rows[str(port)] = {'port': port, 'proto': sorted({i['proto'] for i in items}), 'procs': [], 'name': '', 'binds': [],
+                                       'docker': True, 'forbidden': False, 'critical': False, 'ufw': []}
+            r['containers'] = items
+            r['docker'] = True
+            # контейнер только на localhost наружу не виден
+            r['local_only'] = all(i['bind'] in ('127.0.0.1', '::1') for i in items)
+    st = settings()
+    for key, r in rows.items():
+        r.setdefault('ufw', [])
+        r.setdefault('containers', [])
+        r['listening'] = bool(r.get('procs')) or bool(r.get('containers'))
+        lo, hi = port_range(key)
+        r['state'] = 'closed' if any(port_range(p) == (lo, hi) for p in st['closed']) else \
+            'allow' if any(port_range(p) == (lo, hi) for p in st['ports']) else 'open'
+    return sorted(rows.values(), key=lambda r: port_range(r['port']))
 
 
 # ---------------------------------------------------------------- служба для загрузки
@@ -228,7 +351,7 @@ def ensure_unit(enabled):
 
 
 def main(argv):
-    if len(argv) > 1 and argv[1] == 'apply':
+    if len(argv) > 1 and argv[1] == 'apply':  # служба при загрузке
         apply()
         return 0
     if len(argv) > 1 and argv[1] == 'remove':

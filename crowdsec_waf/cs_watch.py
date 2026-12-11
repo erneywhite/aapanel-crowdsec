@@ -136,12 +136,12 @@ def check(now=None):
                    _('Баунсер в nginx снова работает'))
 
     import cs_restrict
-    rports = cs_restrict.settings()['ports']
-    if rports:
+    rst = cs_restrict.settings()
+    if rst['ports'] or rst['closed']:
         missing = not cs_restrict.table_exists()
         if missing:
             try:
-                cs_restrict.apply(rports)
+                cs_restrict.apply()
                 missing = not cs_restrict.table_exists()
             except core.CsError:
                 pass

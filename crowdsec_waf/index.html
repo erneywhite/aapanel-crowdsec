@@ -129,6 +129,8 @@ html.dark .csw{
 .csw-seg button{border:0;background:var(--a-bg);color:var(--a-text);padding:5px 14px;font-size:12px;cursor:pointer}
 .csw-seg button+button{border-left:1px solid var(--a-border)}
 .csw-seg button.on{background:var(--a-accent);color:#fff}
+.csw-seg button:disabled{opacity:.45;cursor:not-allowed}
+.csw-table tr.is-closed td{background:color-mix(in oklch,var(--st-bad) 8%,transparent)}
 .csw-switch{display:inline-flex;gap:10px;align-items:center;cursor:pointer;user-select:none}
 .csw-switch input{position:absolute;opacity:0;pointer-events:none}
 .csw-switch .track{flex:none;width:32px;height:18px;border-radius:9px;background:var(--a-border);position:relative;transition:background .15s}
@@ -259,7 +261,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       <button data-sub="allow">Белый список</button>
       <button data-sub="exclusions">Исключения</button>
       <button data-sub="policy">Сроки и капча</button>
-      <button data-sub="ports">Служебные порты</button>
+      <button data-sub="ports">Открытые порты</button>
     </div>
     <div class="csw-panes">
       <div class="csw-sub on" data-sub="sites">
@@ -318,7 +320,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
         <div id="csw-excl"><div class="csw-empty">Загрузка…</div></div>
       </div>
       <div class="csw-sub" data-sub="ports">
-        <div class="csw-note">Закрытый порт пропускает только адреса из белого списка, внутренние сети и сам сервер. Остальные получают DROP ещё до ufw, сканер не узнает, что на порту что-то есть. Так стоит закрыть phpMyAdmin, FTP и другие служебные порты.</div>
+        <div class="csw-note">Всё, что видно снаружи: кто слушает порт, на каком адресе, что разрешает ufw и куда ведут порты Docker. «Белый список» пускает только адреса из белого списка, внутренние сети и сам сервер. «Закрыт» пускает только внутренние сети и сам сервер. Остальные получают DROP ещё до ufw, и сканер не узнает, что на порту что-то есть.</div>
         <div id="csw-ports"><div class="csw-empty">Загрузка…</div></div>
       </div>
       <div class="csw-sub" data-sub="policy">
@@ -722,9 +724,20 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Перезапуск CrowdSec займёт несколько секунд. Продолжить?': 'Restarting CrowdSec takes a few seconds. Continue?',
     'Продолжить': 'Continue',
     'Трафик': 'Traffic',
-    'Служебные порты': 'Service ports',
-    'Закрытый порт пропускает только адреса из белого списка, внутренние сети и сам сервер. Остальные получают DROP ещё до ufw, сканер не узнает, что на порту что-то есть. Так стоит закрыть phpMyAdmin, FTP и другие служебные порты.':
-      'A closed port lets in only allowlisted addresses, internal networks and the server itself. Everyone else gets a DROP before ufw, so a scanner never learns there is anything on the port. Close phpMyAdmin, FTP and other service ports this way.',
+    'Открытые порты': 'Open ports',
+    'Всё, что видно снаружи: кто слушает порт, на каком адресе, что разрешает ufw и куда ведут порты Docker. «Белый список» пускает только адреса из белого списка, внутренние сети и сам сервер. «Закрыт» пускает только внутренние сети и сам сервер. Остальные получают DROP ещё до ufw, и сканер не узнает, что на порту что-то есть.':
+      'Everything visible from outside: who listens on a port, on which address, what ufw allows and where Docker ports lead. "Allowlist" lets in only allowlisted addresses, internal networks and the server itself. "Closed" lets in only internal networks and the server itself. Everyone else gets a DROP before ufw, so a scanner never learns there is anything on the port.',
+    'Кто слушает': 'Listener',
+    'Доступ': 'Access',
+    'ядро': 'kernel',
+    'никто не слушает': 'nothing listens',
+    'всем': 'everyone',
+    'не пускает': 'blocked',
+    'белый список': 'allowlist',
+    'закрыт': 'closed',
+    'слушает только 127.0.0.1, снаружи не виден': 'listens on 127.0.0.1 only, not visible from outside',
+    'ufw открывает порт, который никто не слушает: правило можно убрать в «Безопасности» панели': 'ufw opens a port nothing listens on: you can remove the rule in the panel\'s Security page',
+    'SSH и порт панели можно оставить только белому списку': 'SSH and the panel port can only be limited to the allowlist',
     'правила действуют': 'rules active',
     'правил нет в nftables': 'rules missing from nftables',
     'все порты открыты': 'all ports open',
@@ -733,8 +746,6 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'не в белом списке': 'not in the allowlist',
     'Порт': 'Port',
     'Служба': 'Service',
-    'Процесс': 'Process',
-    'Только белый список': 'Allowlist only',
     'порт сайтов: закрывается защитой сайтов': 'site port: use site protection',
     'порт Docker: идёт мимо input, так не закрыть. Опубликуйте контейнер на 127.0.0.1.': 'Docker port: bypasses input and cannot be closed here. Publish the container on 127.0.0.1.',
     'закрыв его не с того адреса, можно потерять доступ': 'closing it from the wrong address can lock you out',
@@ -1314,34 +1325,48 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   }
 
   function renderPorts() {
-    var d = state.ports, closed = {};
-    d.ports.forEach(function (p) { closed[p] = 1; });
-    var html = '<div class="csw-bar">' + (d.ports.length ? tag(d.active, d.active ? t('правила действуют') : t('правил нет в nftables')) : tag(null, t('все порты открыты'))) +
-      (d.dropped != null && d.ports.length ? '<span class="csw-muted">' + esc(t('отброшено пакетов: {n}', { n: fmtNum(d.dropped) })) + '</span>' : '') +
+    var d = state.ports, n = { allow: 0, closed: 0 };
+    d.rows.forEach(function (x) { if (n[x.state] != null) n[x.state]++; });
+    var html = '<div class="csw-bar">' + (n.allow + n.closed ? tag(d.active, d.active ? t('правила действуют') : t('правил нет в nftables')) : tag(null, t('все порты открыты'))) +
+      (d.dropped != null && n.allow + n.closed ? '<span class="csw-muted">' + esc(t('отброшено пакетов: {n}', { n: fmtNum(d.dropped) })) + '</span>' : '') +
       '<span class="grow"></span><span class="csw-muted">' + esc(t('Ваш адрес {ip}', { ip: d.my_ip || '?' })) + '</span>' +
       (d.my_ip_allowed ? tag(true, t('в белом списке')) : tag(false, t('не в белом списке'))) + '</div>';
-    html += '<div class="csw-scroll"><table class="csw-table"><thead><tr><th class="num">' + esc(t('Порт')) + '</th><th>' + esc(t('Служба')) + '</th><th>' + esc(t('Процесс')) +
-      '</th><th>' + esc(t('Только белый список')) + '</th></tr></thead><tbody>';
-    var seen = {};
-    d.listening.forEach(function (x) { seen[x.port] = 1; });
-    // закрытые порты, которые сейчас никто не слушает, тоже показываем: их можно открыть
-    var rows = d.listening.concat(d.ports.filter(function (p) { return !seen[p]; }).map(function (p) { return { port: p, proto: [], procs: [], name: '', docker: false, forbidden: false, critical: d.critical.indexOf(p) !== -1 }; }));
-    rows.sort(function (a, b) { return a.port - b.port; });
-    rows.forEach(function (x) {
-      var note = '', dis = '';
-      if (x.forbidden) { note = t('порт сайтов: закрывается защитой сайтов'); dis = ' disabled'; }
-      else if (x.docker) { note = t('порт Docker: идёт мимо input, так не закрыть. Опубликуйте контейнер на 127.0.0.1.'); dis = ' disabled'; }
+    html += '<div class="csw-scroll"><table class="csw-table"><thead><tr><th class="num">' + esc(t('Порт')) + '</th><th>' + esc(t('Служба')) + '</th><th>' + esc(t('Кто слушает')) +
+      '</th><th>ufw</th><th>' + esc(t('Доступ')) + '</th></tr></thead><tbody>';
+    d.rows.forEach(function (x) {
+      var who = '', note = '', lock = false;
+      if (x.containers && x.containers.length) {
+        who = x.containers.map(function (c) { return chip('Docker') + ' ' + esc(c.name) + ' <span class="csw-muted">' + esc(c.bind + ' · ' + c.proto) + '</span>'; }).join('<br>');
+      } else if (x.procs && x.procs.length) {
+        who = esc(x.procs.join(', ')) + ' <span class="csw-muted">' + esc((x.binds || []).join(', ')) + '</span>';
+      } else if (x.binds && x.binds.length) {
+        who = '<span class="csw-muted">' + esc(t('ядро') + ' · ' + x.binds.join(', ')) + '</span>';
+      } else {
+        who = '<span class="csw-muted">' + esc(t('никто не слушает')) + '</span>';
+      }
+      var ufw = (x.ufw || []).length ? x.ufw.map(function (u) {
+        return esc(u.action === 'ALLOW' && /^Anywhere/.test(u.from) ? t('всем') : (u.action === 'ALLOW' ? '' : u.action + ' ') + u.from);
+      }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(', ') : '<span class="csw-muted">' + esc(t('не пускает')) + '</span>';
+      if (x.forbidden) { note = t('порт сайтов: закрывается защитой сайтов'); lock = true; }
+      else if (x.docker && !x.local_only) { note = t('порт Docker: идёт мимо input, так не закрыть. Опубликуйте контейнер на 127.0.0.1.'); lock = true; }
+      else if (x.local_only) { note = t('слушает только 127.0.0.1, снаружи не виден'); lock = true; }
+      else if (!x.listening && x.state === 'open' && (x.ufw || []).length && typeof x.port === 'number') note = t('ufw открывает порт, который никто не слушает: правило можно убрать в «Безопасности» панели');
       else if (x.critical) note = t('закрыв его не с того адреса, можно потерять доступ');
-      html += '<tr class="csw-site' + (closed[x.port] ? ' is-prot' : '') + '"><td class="num"><b>' + x.port + '</b> <span class="csw-muted">' + esc((x.proto || []).join('/')) + '</span></td><td>' +
-        esc(x.name || '—') + (x.critical ? ' ' + chip(t('критичный'), 'warn') : '') + (x.docker ? ' ' + chip('Docker') : '') + '</td><td class="csw-muted">' + esc((x.procs || []).join(', ')) +
-        '</td><td>' + sw('', !!closed[x.port], 'data-port="' + x.port + '"' + (x.critical ? ' data-critical="1"' : '') + dis) +
-        (note ? ' <span class="csw-muted" style="font-size:12px">' + esc(note) + '</span>' : '') + '</td></tr>';
+      var opts = [['open', t('всем')], ['allow', t('белый список')], ['closed', t('закрыт')]];
+      var seg = lock ? '' : '<div class="csw-seg">' + opts.map(function (o) {
+        var dis = o[0] === 'closed' && x.critical;
+        return '<button data-port-state="' + o[0] + '" data-port="' + esc(String(x.port)) + '"' + (x.critical ? ' data-critical="1"' : '') +
+          (x.state === o[0] ? ' class="on"' : '') + (dis ? ' disabled title="' + esc(t('SSH и порт панели можно оставить только белому списку')) + '"' : '') + '>' + esc(o[1]) + '</button>';
+      }).join('') + '</div>';
+      html += '<tr class="csw-site' + (x.state === 'allow' ? ' is-prot' : x.state === 'closed' ? ' is-closed' : '') + '"><td class="num"><b>' + esc(String(x.port)) + '</b> <span class="csw-muted">' + esc((x.proto || []).join('/')) + '</span></td><td>' +
+        esc(x.name || '—') + (x.critical ? ' ' + chip(t('критичный'), 'warn') : '') + '</td><td>' + who + '</td><td>' + ufw + '</td><td>' + seg +
+        (note ? '<div class="csw-muted" style="font-size:12px;margin-top:4px">' + esc(note) + '</div>' : '') + '</td></tr>';
     });
     $('#csw-ports').html(html + '</tbody></table></div>');
   }
 
-  function savePorts(ports) {
-    return busy(api('restrict_set', { ports: JSON.stringify(ports) })).then(done).then(loadPorts, loadPorts);
+  function savePort(port, st) {
+    return busy(api('restrict_set', { port: port, state: st })).then(done).then(loadPorts, loadPorts);
   }
 
   // ---------------------------------------------------------------- сайты
@@ -2337,15 +2362,15 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     busy(api('appsec_rule_mode', { item: name, mode: $(this).val() })).then(done).then(function () { return loadRules(null); }).then(renderHub, renderHub);
   });
 
-  $root.on('change', '[data-port]', function () {
-    var port = +$(this).attr('data-port'), on = this.checked, cur = (state.ports.ports || []).slice();
-    var next = on ? cur.concat([port]) : cur.filter(function (p) { return p !== port; });
-    if (on && $(this).attr('data-critical')) {
+  $root.on('click', '[data-port-state]', function () {
+    var $b = $(this), port = $b.attr('data-port'), st = $b.attr('data-port-state');
+    if ($b.hasClass('on') || $b.prop('disabled')) return;
+    if (st !== 'open' && $b.attr('data-critical')) {
       layer.confirm(t('Закрыть порт {p} для всех, кроме белого списка? Если ваш адрес сменится (динамический IP, мобильная сеть), доступ по этому порту пропадёт, пока вы не добавите новый адрес через другой путь.', { p: port }),
-        { title: t('Критичный порт'), btn: [t('Закрыть'), t('Отмена')], closeBtn: 2 }, function (idx) { layer.close(idx); savePorts(next); }, function () { renderPorts(); });
+        { title: t('Критичный порт'), btn: [t('Закрыть'), t('Отмена')], closeBtn: 2 }, function (idx) { layer.close(idx); savePort(port, st); });
       return;
     }
-    savePorts(next);
+    savePort(port, st);
   });
   $root.on('change', '[data-site-protect]', function () {
     var site = $(this).attr('data-site-protect');

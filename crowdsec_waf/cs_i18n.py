@@ -154,8 +154,10 @@ EN = {
     'Сводка за сутки: атак %d с %d адресов, AppSec заблокировал %d, банов выдано %d. Чаще всего: %s': 'Last 24 h: %d attacks from %d addresses, AppSec blocked %d, bans issued %d. Most frequent: %s',
     'Порты %s нельзя закрыть: ваш текущий адрес %s не в белом списке, вы потеряете доступ. Сначала добавьте его в белый список.':
         'Ports %s cannot be closed: your current address %s is not in the allowlist, you would lose access. Add it to the allowlist first.',
-    'Только для белого списка: %s': 'Allowlist only: %s',
-    'Служебные порты открыты для всех': 'Service ports are open to everyone',
+    'SSH и порт панели нельзя закрыть совсем, только оставить белому списку': 'SSH and the panel port cannot be closed completely, only limited to the allowlist',
+    'Порт %s открыт для всех': 'Port %s is open to everyone',
+    'Порт %s только для белого списка': 'Port %s is allowlist only',
+    'Порт %s закрыт': 'Port %s is closed',
     'Нельзя убрать %s: это ваш текущий адрес, а SSH или панель открыты только для белого списка': 'Cannot remove %s: it is your current address, and SSH or the panel are open to the allowlist only',
     # cs_restrict
     'Неверный порт: %s': 'Invalid port: %s',

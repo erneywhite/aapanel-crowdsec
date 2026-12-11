@@ -4,6 +4,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'crowdsec_waf'))
@@ -166,20 +167,59 @@ class Restrict(unittest.TestCase):
         self.assertIn('93.184.216.34/32', v4)
         self.assertIn('2001:db8::1/128', v6)
         self.assertIn('127.0.0.0/8', v4)
-        text = r.render([887, 888], v4, v6)
-        self.assertTrue(text.startswith('add table inet csw_restrict\nflush table inet csw_restrict\n'))
-        self.assertIn('set ports { type inet_service; elements = { 887, 888 } }', text)
+        i4, i6 = r.allow_entries([], ['93.184.216.34'])
+        self.assertNotIn('198.51.100.7/32', i4)
+        text = r.render([887, '39000-40000'], v4, v6, [21], i4, i6)
+        self.assertTrue(text.startswith('add table inet csw_restrict\ndelete table inet csw_restrict\n'))
+        self.assertIn('set ports { type inet_service; flags interval; auto-merge; elements = { 887, 39000-40000 } }', text)
+        self.assertIn('set closed { type inet_service; flags interval; auto-merge; elements = { 21 } }', text)
         self.assertIn('tcp dport @ports ip saddr != @allow4 counter drop', text)
-        self.assertIn('udp dport @ports ip6 saddr != @allow6 counter drop', text)
+        self.assertIn('udp dport @closed ip6 saddr != @int6 counter drop', text)
         self.assertEqual(text.count('{'), text.count('}'))
+        empty = r.render([887], v4, v6)
+        self.assertIn('set closed { type inet_service; flags interval; auto-merge; }', empty)
 
     def test_checks(self):
         import cs_restrict as r
-        self.assertEqual(r.check_ports(['888', 887, 887]), [887, 888])
-        for bad in ([80], [443], [0], [70000], ['x']):
+        self.assertEqual(r.check_ports(['888', 887, 887, '39000-40000', '20:21', '21-21']), ['20-21', 21, 887, 888, '39000-40000'])
+        for bad in ([80], [443], [0], [70000], ['x'], ['40-30'], ['1-100']):
             with self.assertRaises(core.CsError, msg=bad):
                 r.check_ports(bad)
         self.assertTrue(r.covered('198.51.100.7', ['198.51.100.0/24']))
         self.assertTrue(r.covered('198.51.100.7', ['198.51.100.7']))
         self.assertFalse(r.covered('198.51.100.7', ['203.0.113.0/24', 'junk']))
         self.assertFalse(r.covered('', ['0.0.0.0/0']))
+
+    def test_state(self):
+        import cs_restrict as r
+        st = {'ports': [887], 'closed': [21]}
+        self.assertEqual(r.set_state(st, 21, 'allow'), ([21, 887], []))
+        self.assertEqual(r.set_state(st, 887, 'closed'), ([], [21, 887]))
+        self.assertEqual(r.set_state(st, 887, 'open'), ([], [21]))
+        with mock.patch.object(r, 'critical_ports', return_value={22, 41645}):
+            self.assertEqual(r.critical_in([21, '20-30', 41645]), [22, 41645])
+            self.assertEqual(r.critical_in([887]), [])
+
+    def test_parse(self):
+        import cs_restrict as r
+        ufw = """Status: active
+
+To                         Action      From
+--                         ------      ----
+22/tcp                     ALLOW       Anywhere
+887                        ALLOW       Anywhere
+39000:40000/tcp            ALLOW       Anywhere
+3306                       ALLOW       172.20.0.0/24
+25                         ALLOW OUT   Anywhere
+22/tcp (v6)                ALLOW       Anywhere (v6)
+"""
+        rules = r.parse_ufw(ufw)
+        self.assertEqual(rules['22'], [{'action': 'ALLOW', 'from': 'Anywhere', 'proto': 'tcp'}])
+        self.assertEqual(rules['39000-40000'][0]['proto'], 'tcp')
+        self.assertEqual(rules['3306'][0]['from'], '172.20.0.0/24')
+        self.assertNotIn('25', rules)
+        dk = "kuma|0.0.0.0:3001->3001/tcp, [::]:3001->3001/tcp\nvpn|0.0.0.0:500->500/udp, 0.0.0.0:4500->4500/udp\nlocal|127.0.0.1:3340->3340/tcp"
+        d = r.parse_docker(dk)
+        self.assertEqual(d[3001], [{'name': 'kuma', 'proto': 'tcp', 'bind': '0.0.0.0'}])
+        self.assertEqual(d[4500][0]['proto'], 'udp')
+        self.assertEqual(d[3340][0]['bind'], '127.0.0.1')

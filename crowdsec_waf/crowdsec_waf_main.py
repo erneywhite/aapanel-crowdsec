@@ -255,7 +255,7 @@ class crowdsec_waf_main:
 
     def _guard_critical(self, ports, allow):
         """SSH и порт панели закрываем, только если текущий адрес администратора в белом списке."""
-        crit = sorted(set(ports) & restrict.critical_ports())
+        crit = restrict.critical_in(ports)
         if not crit:
             return None
         mine = client_ip()
@@ -268,29 +268,31 @@ class crowdsec_waf_main:
     def restrict_get(self, get):
         s = restrict.settings()
         mine = client_ip()
-        return ok({'ports': s['ports'], 'listening': restrict.listening(), 'active': restrict.table_exists(), 'dropped': restrict.dropped(),
-                   'my_ip': mine, 'my_ip_allowed': bool(mine) and restrict.covered(mine, self._allow_values()),
+        return ok({'ports': s['ports'], 'closed': s['closed'], 'rows': restrict.overview(), 'active': restrict.table_exists(),
+                   'dropped': restrict.dropped(), 'my_ip': mine,
+                   'my_ip_allowed': bool(mine) and restrict.covered(mine, self._allow_values()),
                    'critical': sorted(restrict.critical_ports())})
 
     @guarded
     def restrict_set(self, get):
-        import json
-        try:
-            ports = json.loads(arg(get, 'ports', '[]'))
-        except ValueError:
+        """Состояние одного порта или диапазона: open, allow (только белый список) или closed."""
+        state = arg(get, 'state', '')
+        if state not in ('open', 'allow', 'closed'):
             return err(_('Неверные данные'))
-        if not isinstance(ports, list):
-            return err(_('Неверные данные'))
-        ports = restrict.check_ports(ports)
+        port = restrict.check_ports([arg(get, 'port', '')])[0]
+        if state == 'closed' and restrict.critical_in([port]):
+            return err(_('SSH и порт панели нельзя закрыть совсем, только оставить белому списку'))
+        ports, closed = restrict.set_state(restrict.settings(), port, state)
         bad = self._guard_critical(ports, self._allow_values())
         if bad:
             return bad
-        restrict.apply(ports)
+        restrict.apply(ports, closed)
         settings = core.load_settings()
-        settings['restrict'] = {'ports': ports}
+        settings['restrict'] = {'ports': ports, 'closed': closed}
         core.save_settings(settings)
-        restrict.ensure_unit(bool(ports))
-        return ok(msg=_('Только для белого списка: %s', ', '.join(map(str, ports))) if ports else _('Служебные порты открыты для всех'))
+        restrict.ensure_unit(bool(ports or closed))
+        msg = {'open': _('Порт %s открыт для всех'), 'allow': _('Порт %s только для белого списка'), 'closed': _('Порт %s закрыт')}[state]
+        return ok(msg=msg % port)
 
     def _restrict_refresh(self):
         """Белый список изменился: пересобираем правила служебных портов, если они есть."""
@@ -735,8 +737,7 @@ class crowdsec_waf_main:
     @guarded
     def allow_remove(self, get):
         scope, value = core.check_target(arg(get, 'ip', ''))
-        ports = restrict.settings()['ports']
-        if set(ports) & restrict.critical_ports():
+        if restrict.critical_in(restrict.settings()['ports']):
             rest = [v for v in self._allow_values() if v != value]
             mine = client_ip()
             if mine and restrict.covered(mine, self._allow_values()) and not restrict.covered(mine, rest):
