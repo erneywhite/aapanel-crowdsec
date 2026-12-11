@@ -1,0 +1,94 @@
+# CrowdSec WAF for aaPanel
+
+A free WAF plugin for [aaPanel](https://www.aapanel.com/) built on [CrowdSec](https://www.crowdsec.net/). It installs CrowdSec, plugs a Lua bouncer into the nginx that aaPanel builds, turns on AppSec (virtual patching, generic rules and, if you want, OWASP CRS) and gives you a window in the panel to run it all. It also has site traffic statistics that tell people, bots and monitoring apart, and daily rotation of site logs.
+
+[Русская версия](README.ru.md)
+
+![icon](crowdsec_waf/icon.png)
+
+## What it does
+
+- **Installs CrowdSec** from the official packagecloud repository. The repository key is checked against a pinned fingerprint (`6A89E3C2303A901A889971D3376ED5326E93CD0C`) before apt trusts it, and an apt pin keeps the Ubuntu ESM build (1.4.6, no AppSec) from winning.
+- **Reads the access logs of every aaPanel site** (`/www/wwwlogs/*.log`) and `auth.log`, with the nginx, http-cve, base-http-scenarios and sshd collections.
+- **Blocks at the nginx level** with [lua-cs-bouncer](https://github.com/crowdsecurity/lua-cs-bouncer) in stream mode: decisions are pulled into nginx memory every 10 seconds, requests never wait for the Local API. Protection is turned on per site.
+- **AppSec**: virtual patches for known CVEs and generic rules block attacks in the request itself. OWASP CRS can be added in out-of-band mode (alerts only, no blocking), because CRS is noisy on WordPress and admin panels.
+- **Window tabs**: Status, Sites, Traffic, Bans (ban or unban an IP or subnet), Attacks (with request details), Allowlist, Scenarios (hub collections, scenarios, parsers, AppSec rules), Logs.
+- **Traffic**: a collector reads the access logs every 10 minutes and splits requests into people, bots and service traffic (uptime monitors, the server itself, Docker networks, allowlisted IPs). That last class is usually what turns an empty site into "thousands of visits" in other statistics. Totals, an hourly or daily chart, a per-site table, top IPs (with a "scanner?" hint and ban buttons), pages, 404s, referrers and user agents.
+- **Log rotation**: `/www/wwwlogs/*.log` daily, 14 days by default (7 to 90), compressed, with `nginx -s reopen`. It is not turned on if the panel cron already cuts the logs.
+
+Sites are not protected until you turn them on. The plugin adds the server's own public addresses to the allowlist so it never bans itself; add your home IP with the "My IP" button.
+
+## Requirements
+
+- aaPanel 8 on Debian or Ubuntu with systemd (tested on aaPanel 8.0.8, Ubuntu 24.04, nginx 1.31).
+- nginx installed by aaPanel **with the Lua module**. On x86_64 aaPanel builds nginx with Lua by default. Check with:
+
+  ```
+  /www/server/nginx/sbin/nginx -V 2>&1 | grep -o lua_nginx_module
+  ```
+
+  Without Lua the plugin still installs CrowdSec and shows attacks, but it cannot block requests. To add Lua, recompile nginx in aaPanel (App Store → Nginx → Compile) with a custom module that adds `ngx_devel_kit` and `lua-nginx-module`. One known trap: aaPanel's `nginx.sh` decides the CPU is ARM if `uname -a` contains "arm", so a host name like `farm.example.com` silently drops Lua from the build.
+
+## Install
+
+1. Download `crowdsec_waf-<version>.zip` from [Releases](https://github.com/erneywhite/aapanel-crowdsec/releases).
+2. In aaPanel: App Store → Third-party plugins → Import plugins, pick the zip.
+3. Open the plugin. Setup runs in the background right after the import; the Status tab shows its log. It takes a minute or two.
+4. Add your IP on the Allowlist tab, then turn on protection for sites on the Sites tab.
+
+The window follows the panel language (Russian or English) and theme.
+
+## What it changes on the server
+
+| Path | What |
+|---|---|
+| `/etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.gpg`, `/etc/apt/sources.list.d/crowdsec_crowdsec.list`, `/etc/apt/preferences.d/crowdsec` | CrowdSec repository, key and pin |
+| `/etc/crowdsec/acquis.d/aapanel.yaml`, `aapanel-appsec.yaml` | site logs and the AppSec listener on `127.0.0.1:7422` |
+| `/etc/crowdsec/bouncers/aapanel-nginx.conf` | bouncer settings and its LAPI key (mode 600) |
+| `/usr/local/lib/aapanel-crowdsec/` | Lua libraries and the ban page, readable by nginx workers |
+| `/www/server/panel/vhost/nginx/0.crowdsec_waf.conf` | http level: shared dict, `init_by_lua`, `init_worker_by_lua` |
+| `/www/server/panel/vhost/nginx/extension/<site>/crowdsec_waf.conf` | `access_by_lua` for a protected site |
+| `/etc/systemd/system/crowdsec-waf-traffic.{service,timer}` | traffic collector |
+| `/etc/logrotate.d/aapanel-wwwlogs` | log rotation |
+| `/www/server/panel/data/crowdsec_waf/` | plugin settings, job logs, traffic database, nginx config backups |
+
+Nothing is written under `/www/server/nginx`, so rebuilding nginx from the panel does not wipe the integration. Every nginx change goes through `nginx -t` first and is rolled back if the test fails. If the bouncer fails to load (a missing library, a bad key), nginx keeps serving sites without checks and the Status tab shows the error.
+
+## Uninstall
+
+Removing the plugin in the panel takes the bouncer out of nginx, deletes its LAPI registration, the Lua libraries, the timer and the logrotate file. CrowdSec itself stays installed. To remove it as well:
+
+```
+apt purge crowdsec
+rm /etc/apt/sources.list.d/crowdsec_crowdsec.list /etc/apt/preferences.d/crowdsec /etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.gpg
+```
+
+## Development
+
+```
+python -m unittest discover -s tests     # unit tests, no CrowdSec needed
+python tools/build.py                     # dist/crowdsec_waf-<version>.zip
+bash tools/deploy.sh <ssh-host>           # copy files to a test server without importing
+```
+
+`tests/smoke_panel.py` calls every plugin method through the panel router on a live server (read-only).
+
+### Notes for aaPanel plugin authors
+
+aaPanel routes plugin calls by the `action`, `name` and `s` fields of `/plugin?action=a&name=<plugin>&s=<method>`. A POST field with one of those names overrides the route, so this plugin sends the site as `site`, the hub item as `item` and so on.
+
+The panel keeps plugin modules in memory and reloads them by file time. Zip entries get the build time and `install.sh` touches the files; submodules are reloaded with `importlib.reload`.
+
+aaPanel sets the global nginx `error_log` to `crit`, so `ngx.ERR` messages from `init_by_lua` go nowhere. The bouncer init writes its result to a file instead.
+
+## Third-party code
+
+Bundled in `crowdsec_waf/lua/`, see `VERSIONS.txt` there:
+
+- [lua-cs-bouncer](https://github.com/crowdsecurity/lua-cs-bouncer) v1.0.19, MIT, © CrowdSec
+- [lua-resty-http](https://github.com/ledgetech/lua-resty-http) v0.18.0, BSD-2-Clause, © James Hurst
+- `resty/string.lua` from [lua-resty-string](https://github.com/openresty/lua-resty-string) v0.19, BSD, © Yichun Zhang, OpenResty Inc.
+
+## License
+
+MIT, © 2026 Erney White

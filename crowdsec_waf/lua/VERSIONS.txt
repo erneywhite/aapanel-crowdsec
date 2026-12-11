@@ -1,7 +1,7 @@
 Vendored Lua libraries, copied to /usr/local/lib/aapanel-crowdsec/lua on setup.
 
 lua-cs-bouncer   v1.0.19  https://github.com/crowdsecurity/lua-cs-bouncer   (lib/, MIT)
-lua-resty-http   v0.18.0  https://github.com/ledgetech/lua-resty-http       (lib/resty/, BSD-2-Clause)
-lua-resty-string v0.19    https://github.com/openresty/lua-resty-string   (lib/resty/string.lua only, BSD-2-Clause)
+lua-resty-http   v0.18.0  https://github.com/ledgetech/lua-resty-http       (lib/resty/, BSD)
+lua-resty-string v0.19    https://github.com/openresty/lua-resty-string   (lib/resty/string.lua only, BSD)
 
 templates/ban.html comes from lua-cs-bouncer v1.0.19 (templates/ban.html).
