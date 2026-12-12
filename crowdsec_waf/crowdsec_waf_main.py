@@ -502,6 +502,27 @@ class crowdsec_waf_main:
         return ok(core.flatten_decisions(alerts))
 
     @guarded
+    def decision_lookup(self, get):
+        """Все решения по одному адресу, включая блоклист сообщества и подписки: их список «Блокировок» не грузит."""
+        import ipaddress
+        scope, value = core.check_target(arg(get, 'ip', ''))
+        rows = core.flatten_decisions(core.cscli_json(['decisions', 'list', '--' + ('range' if scope == 'Range' else 'ip'), value, '-a'], 60))
+        # cscli отдаёт алерт целиком, со всеми его решениями: оставляем только те, что касаются адреса
+        try:
+            target = ipaddress.ip_network(value, strict=False)
+        except ValueError:
+            target = None
+
+        def hits(v):
+            try:
+                return target is not None and ipaddress.ip_network(v, strict=False).overlaps(target)
+            except ValueError:
+                return v == value
+        rows = [d for d in rows if hits(d.get('value') or '')]
+        allow = [i['value'] for i in core.allowlist_items() or []]
+        return ok({'value': value, 'decisions': rows, 'allowlisted': restrict.covered(value.split('/')[0], allow)})
+
+    @guarded
     def decision_add(self, get):
         scope, value = core.check_target(arg(get, 'ip', ''))
         duration = core.check_duration(arg(get, 'duration', '4h'))

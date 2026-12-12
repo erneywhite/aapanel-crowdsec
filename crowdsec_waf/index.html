@@ -59,6 +59,8 @@ html.dark .csw{
   font-size:11px;line-height:17px;text-align:center;background:var(--a-accent);color:#fff;font-weight:400}
 .csw *{box-sizing:border-box}
 .csw-pop{overflow-y:auto;overscroll-behavior:contain}
+.csw-pop-form .csw-input{width:100%}
+.csw-pop-form .csw-form{grid-template-columns:130px 1fr}
 /* таблицы с разделителями колонок и крупнее: обзор служб, открытые порты */
 .csw-grid-t td,.csw-grid-t th{border-left:1px solid var(--a-border)}
 .csw-grid-t td:first-child,.csw-grid-t th:first-child{border-left:0}
@@ -309,28 +311,15 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       </div>
       <div class="csw-sub" data-sub="bans">
         <div class="csw-bar">
-          <input class="csw-input" id="csw-ban-ip" placeholder="IP или подсеть" maxlength="64">
-          <select class="csw-input" id="csw-ban-dur" style="width:auto">
-            <option value="1h">1 час</option>
-            <option value="4h" selected>4 часа</option>
-            <option value="24h">сутки</option>
-            <option value="7d">неделя</option>
-            <option value="30d">месяц</option>
-            <option value="365d">год</option>
-          </select>
-          <input class="csw-input" id="csw-ban-reason" placeholder="Причина (необязательно)" maxlength="200">
-          <button class="csw-btn main" data-act="ban">Заблокировать</button>
-          <span class="grow"></span>
-          <button class="csw-btn" data-act="decisions-reload">Обновить</button>
-        </div>
-        <div class="csw-bar">
-          <input class="csw-input" id="csw-dec-q" placeholder="Поиск по IP, причине, стране" maxlength="64">
+          <input class="csw-input" id="csw-dec-q" placeholder="Поиск по IP, причине, стране" maxlength="64" style="width:280px">
           <select class="csw-input" id="csw-dec-sort" style="width:auto">
             <option value="new">сначала новые</option>
             <option value="soon">скоро истекают</option>
             <option value="long">дольше всех</option>
           </select>
           <span class="grow"></span>
+          <button class="csw-btn main" data-act="ban-form">Заблокировать IP</button>
+          <button class="csw-btn" data-act="decisions-reload">Обновить</button>
           <button class="csw-btn danger" data-act="unban-many" id="csw-unban-many" disabled>Разблокировать выбранные</button>
         </div>
         <div id="csw-capi-note"></div>
@@ -629,6 +618,12 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   var LANG = 'ru';
 
   var EN = {
+    '{ip} не заблокирован: он в белом списке': '{ip} is not blocked: it is in the allowlist',
+    '{ip} нигде не заблокирован': '{ip} is not blocked anywhere',
+    'Заблокировать IP': 'Block IP',
+    'Ищу {ip} во всех блоклистах…': 'Looking for {ip} in all blocklists…',
+    'Срок': 'Duration',
+    'необязательно': 'optional',
     'Jail sshd в fail2ban ловит то же, что CrowdSec, и банит отдельно от него. Когда firewall-баунсер работает, fail2ban для SSH можно выключить.': 'The fail2ban sshd jail catches the same thing as CrowdSec and bans on its own. With the firewall bouncer running, fail2ban for SSH can be turned off.',
     'jail sshd выключен плагином': 'sshd jail turned off by the plugin',
     'jail sshd не работает': 'sshd jail is not running',
@@ -710,13 +705,9 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Сценарии': 'Scenarios',
     'Фильтр по имени или домену': 'Filter by name or domain',
     'IP или подсеть': 'IP or subnet',
-    '1 час': '1 hour',
-    '4 часа': '4 hours',
-    'сутки': '1 day',
     'неделя': '1 week',
     'месяц': '1 month',
     'год': '1 year',
-    'Причина (необязательно)': 'Reason (optional)',
     'Заблокировать': 'Ban',
     'Обновить': 'Refresh',
     'Фильтр по IP, сценарию, стране': 'Filter by IP, scenario, country',
@@ -1898,6 +1889,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     Object.keys(state.banSel).forEach(function (k) { if (!ids[k]) delete state.banSel[k]; });
     $('#csw-unban-many').prop('disabled', !Object.keys(state.banSel).length)
       .text(Object.keys(state.banSel).length ? t('Разблокировать выбранные ({n})', { n: Object.keys(state.banSel).length }) : t('Разблокировать выбранные'));
+    if (!list.length && q && IP_RE.test(q)) { lookupIp(q); return; }
+    state.lookupQ = null;
     if (!list.length) { $('#csw-decisions').html('<div class="csw-empty">' + esc(all.length ? t('Ничего не найдено') : t('Блокировок нет')) + '</div>'); return; }
     var html = '<div class="csw-scroll"><table class="csw-table"><thead><tr><th style="width:28px"><input type="checkbox" id="csw-ban-all"></th><th>' + esc(t('IP / подсеть')) + '</th><th>' + esc(t('Причина')) +
       '</th><th>' + esc(t('Источник')) + '</th><th>' + esc(t('Тип')) + '</th><th>' + esc(t('Страна')) + '</th><th>' + esc(t('Осталось')) +
@@ -1909,6 +1902,50 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
         '<button class="csw-btn sm" data-act="unban" data-id="' + esc(d.id) + '" data-ip="' + esc(d.value) + '">' + esc(t('Разблокировать')) + '</button></td></tr>';
     });
     $('#csw-decisions').html(html + '</tbody></table></div>');
+  }
+
+  // Ручной бан во всплывающем окне: в панели остаётся одна строка с поиском
+  function banForm(ip) {
+    var html = '<div class="csw csw-dlg csw-pop-form" style="min-height:0"><div class="csw-form">' +
+      '<span class="k">' + esc(t('IP или подсеть')) + '</span><span><input class="csw-input" id="csw-ban-ip" maxlength="64" value="' + esc(ip) + '" placeholder="203.0.113.5"></span>' +
+      '<span class="k">' + esc(t('Срок')) + '</span><span>' + durSelect('csw-ban-dur', '4h') + '</span>' +
+      '<span class="k">' + esc(t('Причина')) + '</span><span><input class="csw-input" id="csw-ban-reason" maxlength="200" placeholder="' + esc(t('необязательно')) + '"></span>' +
+      '</div></div>';
+    layer.open({ type: 1, title: t('Заблокировать IP'), area: ['460px', 'auto'], shadeClose: true, content: html,
+      btn: [t('Заблокировать'), t('Отмена')],
+      success: function () { $('#csw-ban-ip').focus(); },
+      yes: function (idx) {
+        var v = $('#csw-ban-ip').val().trim();
+        if (!v) { layer.msg(t('Укажите IP-адрес или подсеть'), { icon: 2 }); return; }
+        ban(v, $('#csw-ban-dur').val(), $('#csw-ban-reason').val().trim()).then(function () { layer.close(idx); }, function () {});
+      } });
+  }
+
+  // Поиск по одному адресу, которого нет среди своих банов: спрашиваем сервер, нет ли его в блоклисте
+  // сообщества или подписках (их в списке нет, их тысячи)
+  var IP_RE = /^(\d{1,3}(\.\d{1,3}){3}|[0-9a-f:]*:[0-9a-f:.]+)(\/\d{1,3})?$/i;
+
+  function lookupIp(q) {
+    if (state.lookupQ === q) return;
+    state.lookupQ = q;
+    $('#csw-decisions').html('<div class="csw-empty">' + esc(t('Ищу {ip} во всех блоклистах…', { ip: q })) + '</div>');
+    api('decision_lookup', { ip: q }, true).then(function (res) {
+      if (state.lookupQ !== q) return;
+      var d = res.data, html;
+      if (d.decisions.length) {
+        html = '<div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('IP / подсеть')) + '</th><th>' + esc(t('Причина')) + '</th><th>' + esc(t('Источник')) +
+          '</th><th>' + esc(t('Тип')) + '</th><th>' + esc(t('Осталось')) + '</th></tr></thead><tbody>';
+        d.decisions.forEach(function (x) {
+          html += '<tr><td class="mono"><span class="csw-ipl" data-ip="' + esc(x.value) + '">' + esc(x.value) + '</span></td><td>' + esc(x.scenario) + '</td><td>' + chip(x.origin) +
+            '</td><td>' + typeChip(x.type) + '</td><td>' + esc(fmtDuration(x.duration)) + ' <span class="csw-muted">' + esc(t('до {t}', { t: fmtTime(x.until) })) + '</span></td></tr>';
+        });
+        html += '</tbody></table></div>';
+      } else {
+        html = '<div class="csw-empty">' + esc(d.allowlisted ? t('{ip} не заблокирован: он в белом списке', { ip: d.value }) : t('{ip} нигде не заблокирован', { ip: d.value })) +
+          (d.allowlisted ? '' : ' <button class="csw-btn sm" data-act="ban-form" data-ip="' + esc(d.value) + '">' + esc(t('Заблокировать')) + '</button>') + '</div>';
+      }
+      $('#csw-decisions').html(html);
+    }, function () { state.lookupQ = null; });
   }
 
   function ban(ip, duration, reason) {
@@ -2922,13 +2959,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
           });
         break;
       case 'capi': checkCapi(true); break;
-      case 'ban':
-        var ip = $('#csw-ban-ip').val().trim();
-        if (!ip) { layer.msg(t('Укажите IP-адрес или подсеть'), { icon: 2 }); return; }
-        ban(ip, $('#csw-ban-dur').val(), $('#csw-ban-reason').val().trim()).then(function () {
-          $('#csw-ban-ip').val(''); $('#csw-ban-reason').val('');
-        }, function () {});
-        break;
+      case 'ban-form': banForm($(this).attr('data-ip') || ''); break;
       case 'decisions-reload': loadStatus(); loadDecisions(); break;
       case 'unban':
         layer.confirm(t('Разблокировать {ip}?', { ip: esc($b.data('ip')) }), { title: t('Разблокировать'), btn: [t('Разблокировать'), t('Отмена')], closeBtn: 2 }, function (idx) {
