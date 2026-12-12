@@ -598,7 +598,7 @@ class crowdsec_waf_main:
         cap['has_secret'] = bool(cap.pop('secret_key', ''))
         sim = rules.simulation_status() if core.installed() else {'global': False, 'scenarios': []}
         logs, domains = rules.site_maps()
-        return ok({'bans': rules.bans_settings(settings), 'captcha': cap,
+        return ok({'bans': rules.bans_settings(settings), 'captcha': cap, 'trap': rules.trap_enabled(settings),
                    'exclusions': settings.get('exclusions') or [], 'appsec_rules': settings.get('appsec_rules') or {},
                    'custom_rules': settings.get('custom_rules') or [],
                    'simulation': sim, 'sites': sorted(domains), 'appsec': bool(settings.get('appsec')),
@@ -624,6 +624,13 @@ class crowdsec_waf_main:
         settings['bans'] = rules.check_bans(self._json_arg(get, 'bans'))
         self._apply_rules(settings)
         return ok(msg=_('Сроки банов сохранены. Они действуют на новые блокировки.'))
+
+    @guarded
+    def trap_set(self, get):
+        settings = core.load_settings()
+        settings['trap'] = arg_bool(get, 'enabled')
+        self._apply_rules(settings)
+        return ok(msg=_('Ловушка включена: запрос к секретному файлу сразу даёт бан') if settings['trap'] else _('Ловушка выключена'))
 
     @guarded
     def captcha_set(self, get):

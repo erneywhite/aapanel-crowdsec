@@ -637,6 +637,9 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Активные баны': 'Active bans',
     'Активных банов': 'Active bans',
     'Атаки и баны': 'Attacks and bans',
+    'Ловушка для сканеров': 'Scanner trap',
+    'Бан с первого же запроса к .env, .git, ключам SSH и AWS, дампам SQL и копиям wp-config, без капчи. Живой посетитель туда не ходит. Работает по логам, поэтому ловит и запросы, на которые aaPanel сам отвечает 404 раньше баунсера.': 'A ban on the very first request for .env, .git, SSH and AWS keys, SQL dumps and wp-config copies, no captcha. A real visitor never goes there. It works from the logs, so it also catches requests that aaPanel answers with its own 404 before the bouncer.',
+    'банить за поиск секретных файлов': 'ban for hunting secret files',
     'безопасный вход': 'security entrance',
     'лог PostgreSQL': 'PostgreSQL log',
     'условие бана': 'ban condition',
@@ -2055,6 +2058,9 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       '<button class="csw-btn sm" data-act="bn-step-add">+</button><button class="csw-btn sm" data-act="bn-step-del">−</button></span>' +
       '<span class="hint">' + esc(t('Первый бан даёт первую ступень, второй вторую и так далее; дальше остаётся последняя. Работает только при включённых прогрессивных банах.')) + '</span>' +
       '<span></span><span><button class="csw-btn main" data-act="bans-save">' + esc(t('Сохранить')) + '</button></span></div>';
+    html += '<h4 style="margin:24px 0 10px">' + esc(t('Ловушка для сканеров')) + '</h4>';
+    html += '<div class="csw-note">' + esc(t('Бан с первого же запроса к .env, .git, ключам SSH и AWS, дампам SQL и копиям wp-config, без капчи. Живой посетитель туда не ходит. Работает по логам, поэтому ловит и запросы, на которые aaPanel сам отвечает 404 раньше баунсера.')) + '</div>';
+    html += '<div style="margin-bottom:8px">' + sw('csw-trap', R.trap, '', esc(t('банить за поиск секретных файлов'))) + '</div>';
     html += '<h4 style="margin:24px 0 10px">' + esc(t('Капча вместо бана')) + '</h4>';
     html += '<div class="csw-note">' + esc(t('Атакующим по HTTP показывается капча, а не 403: живой человек, случайно попавший под правило, пройдёт. Кто не решает капчу и попадается больше трёх раз за сутки, получает обычный бан. Атаки на SSH и блокировки AppSec остаются банами.')) + '</div>';
     html += '<div class="csw-form">' +
@@ -2782,6 +2788,9 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     if (on) { go(); return; }
     layer.confirm(t('Выключить jail sshd в fail2ban? Его текущие баны снимутся, SSH дальше охраняет CrowdSec через firewall-баунсер. Вернуть можно здесь же.'),
       { title: 'fail2ban', btn: [t('Выключить'), t('Отмена')], closeBtn: 2 }, function (idx) { layer.close(idx); go(); });
+  });
+  $root.on('change', '#csw-trap', function () {
+    busy(api('trap_set', { enabled: this.checked ? 1 : 0 })).then(done).then(function () { loadRules('policy'); }, function () { loadRules('policy'); });
   });
   $root.on('click', '[data-port-state]', function () {
     var $b = $(this), port = $b.attr('data-port'), st = $b.attr('data-port-state');

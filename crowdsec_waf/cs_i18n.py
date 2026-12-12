@@ -169,6 +169,8 @@ EN = {
     'Защита FTP: коллекция %s': 'FTP protection: collection %s',
     'Логи MySQL aaPanel подключены: /www/server/data/*.err': 'aaPanel MySQL logs connected: /www/server/data/*.err',
     # cs_services
+    'Ловушка включена: запрос к секретному файлу сразу даёт бан': 'Trap on: a request for a secret file means an instant ban',
+    'Ловушка выключена': 'Trap off',
     'PostgreSQL пишет адрес клиента в лог': 'PostgreSQL logs the client address',
     'В логе PostgreSQL нет адреса клиента (log_line_prefix = %s)': 'The PostgreSQL log has no client address (log_line_prefix = %s)',
     'PostgreSQL не принял настройку': 'PostgreSQL did not accept the setting',

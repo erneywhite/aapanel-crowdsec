@@ -57,6 +57,44 @@ class RulesError(core.CsError):
 
 # ---------------------------------------------------------------- настройки
 
+# Ловушка: запросы к секретным файлам. Человек туда не ходит, а aaPanel отвечает на .env и .git
+# своим return 404 ещё до баунсера, поэтому AppSec их не видит. Сценарий по логам банит с первого запроса.
+TRAP_FILE = '/etc/crowdsec/scenarios/aapanel-trap.yaml'
+TRAP_NAME = 'aapanel/secret-probe'
+TRAP_REGEX = (r'(^|/)\.(env([.~_-][^/?]*)?($|[/?])|git($|[/?]|-credentials)|svn/|hg/|aws/|ssh/|docker(cfg|/)|npmrc|pypirc|netrc|ds_store)'
+              r'|(^|/)[^/?]*\.sql(\.gz|\.zip|\.bz2)?($|\?)|(^|/)wp-config\.php[.~_-]')
+
+
+def trap_enabled(settings):
+    return settings.get('trap', True) is not False
+
+
+def render_trap():
+    # в выражении expr обратный слеш внутри '...' экранируется ещё раз; блок YAML «|» ничего не меняет
+    expr_re = TRAP_REGEX.replace('\\', '\\\\')
+    return '\n'.join([
+        MARK,
+        'type: trigger',
+        'name: ' + TRAP_NAME,
+        'description: "Requests to secret files (.env, .git, keys, SQL dumps): only scanners ask for them"',
+        'filter: |',
+        "  evt.Meta.service == 'http' && evt.Meta.log_type in ['http_access-log', 'http_error-log'] &&",
+        "  Lower(evt.Meta.http_path) matches '%s'" % expr_re,
+        'groupby: evt.Meta.source_ip',
+        'blackhole: 1m',
+        'labels:',
+        '  service: http',
+        '  remediation: true',
+        '  confidence: 3',
+        '  spoofable: 0',
+        '  classification:',
+        '    - attack.T1595',
+        '  behavior: "http:scan"',
+        '  label: "Secret file probing (aaPanel trap)"',
+        '',
+    ])
+
+
 def bans_settings(settings):
     b = dict(DEFAULT_BANS)
     b.update(settings.get('bans') or {})
@@ -475,6 +513,7 @@ def build_changes(settings, maps=None):
     for sid, rule in (settings.get('service_rules') or {}).items():
         if sid in cs_services.FAIL_FILTERS:
             changes[os.path.join(cs_services.SCENARIO_DIR, cs_services.SCENARIO_PREFIX + sid + '.yaml')] = cs_services.render_scenario(sid, rule)
+    changes[TRAP_FILE] = render_trap() if trap_enabled(settings) else None
     changes.update({
         PROFILES: render_profiles(bans_settings(settings), captcha_settings(settings), service_bans(settings)),
         PARSER: render_parser(exclusions, logs),

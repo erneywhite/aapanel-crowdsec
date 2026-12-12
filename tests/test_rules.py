@@ -185,3 +185,24 @@ class Custom(unittest.TestCase):
         only = rules.import_rules(settings, {'format': rules.EXPORT_FORMAT, 'custom_rules': []}, set(DOMAINS))
         self.assertIsNone(only[1])  # раздела simulation нет: режим наблюдения не трогаем
         self.assertEqual(only[0]['bans'], settings['bans'])  # и остальное остаётся как было
+
+
+class Trap(unittest.TestCase):
+
+    def test_regex(self):
+        import re
+        rx = re.compile(rules.TRAP_REGEX)
+        for p in ('/.env', '/.env.local', '/api/.env', '/.git/config', '/.git', '/.git-credentials', '/.aws/credentials',
+                  '/.ssh/id_rsa', '/dump.sql', '/backup/db.sql.gz', '/wp-config.php.bak', '/.ds_store', '/.env?x=1'):
+            self.assertTrue(rx.search(p), p)
+        for p in ('/', '/.well-known/acme-challenge/x', '/environment', '/assets/app.js', '/.gitignore', '/blog/sql-tips',
+                  '/wp-config.php', '/envelope.png', '/static/.envrc-docs'):
+            self.assertFalse(rx.search(p), p)
+
+    def test_render(self):
+        text = rules.render_trap()
+        self.assertIn('type: trigger', text)
+        self.assertIn('name: aapanel/secret-probe', text)
+        self.assertIn("matches '(^|/)\\\\.(env", text)
+        self.assertTrue(rules.trap_enabled({}))
+        self.assertFalse(rules.trap_enabled({'trap': False}))
