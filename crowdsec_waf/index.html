@@ -621,6 +621,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     '{ip} не заблокирован: он в белом списке': '{ip} is not blocked: it is in the allowlist',
     '{ip} нигде не заблокирован': '{ip} is not blocked anywhere',
     'Заблокировать IP': 'Block IP',
+    'История: атаки с этого адреса': 'History: attacks from this address',
+    'без решения': 'no decision',
     'Ищу {ip} во всех блоклистах…': 'Looking for {ip} in all blocklists…',
     'Срок': 'Duration',
     'необязательно': 'optional',
@@ -1943,6 +1945,17 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       } else {
         html = '<div class="csw-empty">' + esc(d.allowlisted ? t('{ip} не заблокирован: он в белом списке', { ip: d.value }) : t('{ip} нигде не заблокирован', { ip: d.value })) +
           (d.allowlisted ? '' : ' <button class="csw-btn sm" data-act="ban-form" data-ip="' + esc(d.value) + '">' + esc(t('Заблокировать')) + '</button>') + '</div>';
+      }
+      var h = d.history || [];
+      if (h.length) {
+        html += '<h4 style="margin:16px 0 6px">' + esc(t('История: атаки с этого адреса')) + ' <span class="csw-muted">' + h.length + '</span>' +
+          ' <button class="csw-btn sm" data-act="ip-card" data-ip="' + esc(d.value) + '">' + esc(t('Подробнее')) + '</button></h4>' +
+          '<div class="csw-scroll"><table class="csw-table"><tbody>';
+        h.forEach(function (a) {
+          html += '<tr><td class="csw-muted" style="white-space:nowrap">' + esc(fmtTime(parseTime(a.created_at))) + '</td><td>' + esc(a.scenario) + '</td><td>' +
+            (a.decision_type ? typeChip(a.decision_type) : '<span class="csw-muted">' + esc(t('без решения')) + '</span>') + '</td></tr>';
+        });
+        html += '</tbody></table></div>';
       }
       $('#csw-decisions').html(html);
     }, function () { state.lookupQ = null; });
