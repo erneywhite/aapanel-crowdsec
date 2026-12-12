@@ -144,7 +144,10 @@ class crowdsec_waf_main:
 
     @guarded
     def capi_status(self, get):
-        return ok(core.capi_status())
+        # проверка ходит в сеть к CAPI: при автообновлении окна берём результат из кеша на 10 минут
+        if arg_bool(get, 'force'):
+            dash.drop_cache()
+        return ok(dash._cached('capi', 600, core.capi_status))
 
     # ------------------------------------------------------------ задачи
 
@@ -439,7 +442,7 @@ class crowdsec_waf_main:
             if not watch.check_chat(chat):
                 return err(_('Неверный chat id: число (у групп с минусом) или @имя канала'))
             s['tg_chat'] = chat
-        okay, error = watch.send(_('Проверка связи: уведомления CrowdSec WAF работают.'), s)
+        okay, error = watch.send(watch.block('✅', _('Проверка связи'), [_('Уведомления CrowdSec WAF работают.')]), s)
         return ok(msg=_('Сообщение отправлено')) if okay else err(_('Telegram не принял сообщение: %s', error))
 
     # ------------------------------------------------------------ сводка и опрос

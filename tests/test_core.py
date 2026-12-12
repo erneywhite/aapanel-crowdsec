@@ -220,7 +220,7 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(len(self.w.check(now=1000)), 1)
         self.assertEqual(self.w.check(now=1300), [])  # то же состояние: молчим
         self.state = 'active'
-        self.assertEqual(self.w.check(now=1600), ['CrowdSec снова работает'])
+        self.assertEqual(self.w.check(now=1600), ['<b>🟢 CrowdSec снова работает</b>'])
 
     def test_validators(self):
         self.assertTrue(self.w.check_token('123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw1'))

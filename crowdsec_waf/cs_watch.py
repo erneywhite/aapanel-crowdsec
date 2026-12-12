@@ -62,14 +62,32 @@ def check_chat(chat):
     return bool(re.match(r'^(-?\d{3,20}|@[A-Za-z0-9_]{5,64})$', chat or ''))
 
 
+def esc(text):
+    import html
+    return html.escape(str(text), quote=False)
+
+
+def block(icon, title, lines=(), items=None, items_title=None):
+    """Одно событие для Telegram: жирный заголовок со значком, строки цифр, по желанию список «чаще всего».
+    Всё, кроме разметки заголовка, экранируется: сообщение уходит с parse_mode=HTML."""
+    out = ['<b>%s %s</b>' % (icon, esc(title))]
+    out += [esc(x) for x in lines if x]
+    if items:
+        out.append('')
+        if items_title:
+            out.append(esc(items_title))
+        out += ['• <code>%s</code> — %s' % (esc(k), esc(v)) for k, v in items]
+    return '\n'.join(out)
+
+
 def send(text, s=None):
-    """Отправка в Telegram. Возвращает (ok, ошибка)."""
+    """Отправка в Telegram (HTML-разметка). Возвращает (ok, ошибка)."""
     s = s or settings()
     if not (s.get('tg_token') and s.get('tg_chat')):
         return False, _('Telegram не настроен')
     host = os.uname().nodename if hasattr(os, 'uname') else ''
-    body = urllib.parse.urlencode({'chat_id': s['tg_chat'], 'text': 'CrowdSec WAF · %s\n%s' % (host, text),
-                                   'disable_web_page_preview': 'true'}).encode()
+    body = urllib.parse.urlencode({'chat_id': s['tg_chat'], 'text': '🛡 <b>CrowdSec WAF</b> · %s\n\n%s' % (esc(host), text),
+                                   'parse_mode': 'HTML', 'disable_web_page_preview': 'true'}).encode()
     try:
         with urllib.request.urlopen(urllib.request.Request(TG_API % s['tg_token'], data=body), timeout=15) as r:
             data = json.loads(r.read() or b'{}')
@@ -111,29 +129,32 @@ def check(now=None):
         if state != 'active' and s['restart']:
             up = _restart('crowdsec')
             transition('crowdsec', not up,
-                       _('CrowdSec упал (%s), перезапуск не помог. Сайты работают без новых решений.', state),
-                       _('CrowdSec снова работает'))
+                       block('🔴', _('CrowdSec упал, перезапуск не помог'), [_('Состояние: %s', state), _('Сайты работают, но новых решений нет.')]),
+                       block('🟢', _('CrowdSec снова работает')))
             if up:
-                msgs.append(_('CrowdSec упал (%s) и перезапущен сторожем', state))
+                msgs.append(block('🟠', _('CrowdSec упал и перезапущен сторожем'), [_('Было: %s', state)]))
         else:
-            transition('crowdsec', state != 'active', _('CrowdSec не работает: %s', state), _('CrowdSec снова работает'))
+            transition('crowdsec', state != 'active', block('🔴', _('CrowdSec не работает'), [_('Состояние: %s', state)]),
+                       block('🟢', _('CrowdSec снова работает')))
 
     fw = (core.load_settings().get('firewall') or {})
     if cs_firewall.installed() and core.run(['systemctl', 'is-enabled', cs_firewall.SERVICE], 10)[1].strip() == 'enabled':
         state = core.service_state(cs_firewall.SERVICE)
         if state != 'active' and s['restart']:
             up = _restart(cs_firewall.SERVICE)
-            transition('firewall', not up, _('Firewall-баунсер упал (%s), перезапуск не помог', state), _('Firewall-баунсер снова работает'))
+            transition('firewall', not up, block('🔴', _('Firewall-баунсер упал, перезапуск не помог'), [_('Состояние: %s', state)]),
+                       block('🟢', _('Firewall-баунсер снова работает')))
             if up:
-                msgs.append(_('Firewall-баунсер упал (%s) и перезапущен сторожем', state))
+                msgs.append(block('🟠', _('Firewall-баунсер упал и перезапущен сторожем'), [_('Было: %s', state)]))
         else:
-            transition('firewall', state != 'active', _('Firewall-баунсер не работает: %s', state), _('Firewall-баунсер снова работает'))
+            transition('firewall', state != 'active', block('🔴', _('Firewall-баунсер не работает'), [_('Состояние: %s', state)]),
+                       block('🟢', _('Firewall-баунсер снова работает')))
 
     if os.path.exists(cs_nginx.HTTP_CONF):
         init = cs_nginx.init_state()
         transition('nginx_bouncer', bool(init and not init['ok']),
-                   _('Баунсер в nginx не запустился: %s', (init or {}).get('text', '')[:200]),
-                   _('Баунсер в nginx снова работает'))
+                   block('🔴', _('Баунсер в nginx не запустился'), [(init or {}).get('text', '')[:200]]),
+                   block('🟢', _('Баунсер в nginx снова работает')))
 
     # условие бана для входа в панель исполняет сторож: у панели нет лога для CrowdSec
     if core.installed():
@@ -141,7 +162,7 @@ def check(now=None):
             import cs_services
             banned = cs_services.enforce_panel_rule(now)
             if banned:
-                msgs.append(_('Перебор входа в панель: забанены %s', ', '.join(banned)))
+                msgs.append(block('🔒', _('Перебор входа в панель'), [_('Забанены: %s', ', '.join(banned))]))
         except Exception:
             pass
 
@@ -155,8 +176,8 @@ def check(now=None):
                 missing = not cs_restrict.table_exists()
             except core.CsError:
                 pass
-        transition('restrict', missing, _('Правила служебных портов пропали из nftables, восстановить не удалось'),
-                   _('Правила служебных портов снова на месте'))
+        transition('restrict', missing, block('🔴', _('Правила портов пропали из nftables'), [_('Восстановить не удалось.')]),
+                   block('🟢', _('Правила портов снова на месте')))
 
     if s['on_surge'] and core.installed():
         try:
@@ -167,9 +188,10 @@ def check(now=None):
             top = {}
             for a in alerts:
                 top[a.get('scenario')] = top.get(a.get('scenario'), 0) + 1
-            first = sorted(top.items(), key=lambda x: -x[1])[:3]
-            msgs.append(_('Всплеск атак: %d за последний час. Чаще всего: %s', len(alerts),
-                          ', '.join('%s (%d)' % x for x in first)))
+            first = sorted(top.items(), key=lambda x: -x[1])[:5]
+            ips = len({(a.get('source') or {}).get('ip') for a in alerts} - {None})
+            msgs.append(block('⚠️', _('Всплеск атак'), [_('За последний час: %d с %d адресов', len(alerts), ips)],
+                              first, _('Чаще всего:')))
             st['surge_at'] = now
 
     if s['daily'] and core.installed():
@@ -180,15 +202,20 @@ def check(now=None):
             try:
                 d = cs_dash.dashboard()
                 t = d['totals']
-                sc = ', '.join('%s (%d)' % (x['key'], x['n']) for x in d['scenarios'][:3]) or '—'
-                msgs.append(_('Сводка за сутки: атак %d с %d адресов, AppSec заблокировал %d, банов выдано %d. Чаще всего: %s',
-                              t['alerts'], t['ips'], t['waf'], t['with_ban'], sc))
+                sc = [(x['key'], x['n']) for x in d['scenarios'][:5]]
+                cn = ', '.join('%s %d' % (x['key'], x['n']) for x in d.get('countries', [])[:5])
+                msgs.append(block('📊', _('Сводка за сутки'), [
+                    _('⚔️ Атак: %d с %d адресов', t['alerts'], t['ips']),
+                    _('🧱 AppSec заблокировал: %d', t['waf']),
+                    _('⛔ Банов выдано: %d', t['with_ban']),
+                    _('🌍 Страны: %s', cn) if cn else '',
+                ], sc, _('Чаще всего:')))
             except core.CsError:
                 pass
             st['daily_day'] = day
 
     if msgs and s.get('tg_token') and s.get('tg_chat'):
-        okay, error = send('\n'.join(msgs), s)
+        okay, error = send('\n\n'.join(msgs), s)
         st['last_send'] = {'at': now, 'ok': okay, 'error': error}
     st['last_check'] = now
     save_state(st)

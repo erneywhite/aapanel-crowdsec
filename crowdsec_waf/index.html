@@ -637,6 +637,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Активные баны': 'Active bans',
     'Активных банов': 'Active bans',
     'Атаки и баны': 'Attacks and bans',
+    'блоклист сообщества подтягивается': 'community blocklist is pulled',
+    'блоклист сообщества выключен': 'community blocklist is off',
     'Ловушка для сканеров': 'Scanner trap',
     'Бан с первого же запроса к .env, .git, ключам SSH и AWS, дампам SQL и копиям wp-config, без капчи. Живой посетитель туда не ходит. Работает по логам, поэтому ловит и запросы, на которые aaPanel сам отвечает 404 раньше баунсера.': 'A ban on the very first request for .env, .git, SSH and AWS keys, SQL dumps and wp-config copies, no captcha. A real visitor never goes there. It works from the logs, so it also catches requests that aaPanel answers with its own 404 before the bouncer.',
     'банить за поиск секретных файлов': 'ban for hunting secret files',
@@ -1255,6 +1257,50 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   var JOB_TITLES = { setup: 'Настройка', appsec: 'Включение AppSec', traffic: 'Сбор статистики', rotate: 'Ротация логов', firewall: 'Установка файрвола' };
   var JOB_STATES = { running: 'выполняется', done: 'готово', failed: 'ошибка', lost: 'прервана' };
 
+  // Точечная перерисовка: меняем только узлы, чья разметка изменилась, остальные (и уже нарисованные
+  // графики) не трогаем. Иначе автообновление раз в 30 с пересоздаёт всю вкладку, и она моргает.
+  function nodeKey(node) {
+    if (node.nodeType !== 1) return node.nodeType + ':' + node.nodeValue;
+    var c = node.cloneNode(true);
+    // содержимое графиков рисуется после вставки: сравниваем без него
+    $(c).find('.csw-chart-plot').addBack('.csw-chart-plot').empty();
+    return c.outerHTML;
+  }
+
+  function patchChildren(el, fresh, depth) {
+    var a = el.childNodes, b = fresh.childNodes;
+    if (a.length !== b.length || depth > 4) {
+      while (el.firstChild) el.removeChild(el.firstChild);
+      while (fresh.firstChild) el.appendChild(fresh.firstChild);
+      return true;
+    }
+    var changed = false;
+    for (var i = b.length - 1; i >= 0; i--) {
+      var o = a[i], n = b[i];
+      if (nodeKey(o) === nodeKey(n)) continue;
+      changed = true;
+      var sameShell = o.nodeType === 1 && n.nodeType === 1 && o.tagName === n.tagName && o.className === n.className &&
+        o.id === n.id && !$(o).is('.csw-chart-plot');
+      if (sameShell) {
+        // атрибуты обёртки совпали: спускаемся глубже и меняем только внутренности
+        for (var k = 0; k < n.attributes.length; k++) o.setAttribute(n.attributes[k].name, n.attributes[k].value);
+        patchChildren(o, n, depth + 1);
+      } else {
+        el.replaceChild(n, o);
+      }
+    }
+    return changed;
+  }
+
+  function patchHtml(sel, html) {
+    var el = $(sel)[0];
+    if (!el) return false;
+    var fresh = document.createElement(el.tagName);
+    fresh.innerHTML = html;
+    if (!el.firstChild) { el.innerHTML = html; return true; }
+    return patchChildren(el, fresh, 0);
+  }
+
   function loadStatus() {
     return api('get_status', {}, true).then(function (res) {
       state.status = res.data;
@@ -1326,17 +1372,34 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     html += '<div style="margin-top:4px">' + sw('csw-crs', st.crs, running || !d.installed || !st.appsec ? 'disabled' : '', esc(t('OWASP CRS (только сигналы, без блокировки)'))) + '</div>';
     html += '</div>';
     // файрвол: заполняется отдельным запросом
-    html += '<div class="csw-card" id="csw-fw-card"><h4>' + esc(t('Файрвол (nftables)')) + '</h4><div class="line">' + esc(t('Загрузка…')) + '</div></div>';
+    // карточка из прошлых данных, если они есть: при автообновлении она не мигает «Загрузкой…»
+    var fwc = state.fw ? firewallCard() : null;
+    html += fwc ? '<div class="csw-card ' + fwc.cls + '" id="csw-fw-card">' + fwc.html + '</div>'
+      : '<div class="csw-card" id="csw-fw-card"><h4>' + esc(t('Файрвол (nftables)')) + '</h4><div class="line">' + esc(t('Загрузка…')) + '</div></div>';
     // CAPI
-    html += '<div class="csw-card"><h4>' + esc(t('Сообщество (Central API)')) + '<span id="csw-capi"></span></h4>' +
+    var cp = state.capi;
+    html += '<div class="csw-card' + (cp ? (cp.ok ? ' st-ok' : ' st-bad') : '') + '" id="csw-capi-card"><h4>' + esc(t('Сообщество (Central API)')) + '<span id="csw-capi">' +
+      (cp ? tag(cp.ok, cp.ok ? t('подключён') : t('не подключён')) : '') + '</span></h4>' +
+      (cp && cp.ok ? '<div class="line">' + esc(cp.blocklist ? t('блоклист сообщества подтягивается') : t('блоклист сообщества выключен')) + '</div>' : '') +
       (d.installed && d.service === 'active' ? '<button class="csw-btn sm" data-act="capi">' + esc(t('проверить')) + '</button>' : '') + '</div>';
     html += '</div>';
     html += '<div class="csw-bar" style="margin-top:12px">' +
       '<button class="csw-btn main" data-act="setup"' + (running ? ' disabled' : '') + '>' + esc(d.installed && d.connected ? t('Повторить настройку') : t('Установить и настроить')) + '</button>' +
       (d.connected ? '<button class="csw-btn danger" data-act="disconnect"' + (running ? ' disabled' : '') + '>' + esc(t('Отключить от nginx')) + '</button>' : '') +
       '</div>';
-    $('#csw-overview').html(html);
+    patchHtml('#csw-overview', html);
+    // CAPI проверяется сам при первом показе; сервер держит ответ 10 минут, так что автообновление сеть не дёргает
+    if (d.installed && d.service === 'active' && (!state.capiAt || Date.now() - state.capiAt > 600000)) checkCapi(false);
     if (d.installed) loadFirewall();
+  }
+
+  function checkCapi(force) {
+    state.capiAt = Date.now();
+    if (force || !state.capi) $('#csw-capi').html(tag(null, '…'));
+    return api('capi_status', { force: force ? 1 : 0 }, true).then(function (res) {
+      state.capi = res.data;
+      if (state.status) renderStatus();
+    }, function () { $('#csw-capi').html(tag(false, t('ошибка'))); });
   }
 
   function loadFirewall() {
@@ -1344,6 +1407,13 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   }
 
   function renderFirewall() {
+    var c = firewallCard();
+    var $fw = $('#csw-fw-card');
+    if ($fw.attr('class') !== 'csw-card ' + c.cls) $fw.attr('class', 'csw-card ' + c.cls);
+    patchHtml('#csw-fw-card', c.html);
+  }
+
+  function firewallCard() {
     var f = state.fw, running = state.status && state.status.job && state.status.job.status === 'running', html;
     var fwd = (f.hooks || []).indexOf('forward') !== -1 || (!f.installed && (f.settings || {}).forward);
     var cls = !f.installed ? '' : f.service === 'active' ? 'st-ok' : 'st-warn';
@@ -1358,7 +1428,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       : (f.service === 'active'
         ? '<button class="csw-btn sm danger" data-act="fw-off">' + esc(t('Выключить')) + '</button>'
         : '<button class="csw-btn sm main" data-act="fw-on">' + esc(t('Включить')) + '</button>')) + '</div>';
-    $('#csw-fw-card').attr('class', 'csw-card ' + cls).html(html);
+    return { cls: cls, html: html };
   }
 
 
@@ -1428,8 +1498,13 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       html += '<h4 style="margin-top:12px">' + esc(t('Страны')) + '</h4><div>' + d.countries.map(function (x) { return chip(x.key + ' · ' + x.n); }).join(' ') + '</div>';
     }
     html += '</div></div>';
-    $('#csw-dash').html(html);
-    drawChart('attacks');
+    var spec = JSON.stringify([d.series, d.step]);
+    var changed = patchHtml('#csw-dash', html);
+    // график перерисовываем, только если изменились его данные или его ещё нет
+    if (changed || state.dashSpec !== spec || !$('#csw-dash .csw-chart-plot svg').length) {
+      if (state.dashSpec !== spec || !$('#csw-dash .csw-chart-plot svg').length) drawChart('attacks');
+      state.dashSpec = spec;
+    }
   }
 
   // ---------------------------------------------------------------- сторож и уведомления
@@ -2846,13 +2921,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
             busy(api('disconnect')).then(done).then(loadStatus);
           });
         break;
-      case 'capi':
-        $('#csw-capi').html(tag(null, '…'));
-        api('capi_status', {}, true).then(function (res) {
-          var c = res.data;
-          $('#csw-capi').html(tag(c.ok, c.ok ? t('подключён') : t('не подключён')));
-        }, function () { $('#csw-capi').html(tag(false, t('ошибка'))); });
-        break;
+      case 'capi': checkCapi(true); break;
       case 'ban':
         var ip = $('#csw-ban-ip').val().trim();
         if (!ip) { layer.msg(t('Укажите IP-адрес или подсеть'), { icon: 2 }); return; }

@@ -166,20 +166,36 @@ def dedupe_acquisition():
         files[path] = text
         sources.update(re.findall(r'^\s*-\s*(/var/log/\S+)\s*$', text, re.M))
     dup = duplicate_sources(sources, rsyslog_targets([core.read(p) for p in RSYSLOG_CONFS]))
-    if not dup:
+    # пути других дистрибутивов и не-aaPanel nginx/MySQL: файлов нет, CrowdSec на каждом старте предупреждает
+    absent = [p for p in ABSENT_CANDIDATES if p in sources and not glob.glob(p)]
+    if not dup and not absent:
         return []
     changes = {}
     for path, text in files.items():
+        if path not in absent_files(files) and not dup:
+            continue
         new = text
-        for d in dup:
+        for d in dup + (absent if os.path.basename(path).startswith('setup.') else []):
             new = re.sub(r'^\s*-\s*' + re.escape(d) + r'\s*\n', '', new, flags=re.M)
         # файл, где не осталось ни одного файла, CrowdSec не примет: такой удаляем целиком
         if new != text:
             changes[path] = None if not re.search(r'^\s*-\s*\S', new.split('filenames:', 1)[-1], re.M) and 'filename:' not in new else new
     if changes:
         rules.apply(changes)
-        say(_('CrowdSec больше не читает дубли: %s', ', '.join(dup)))
-    return dup
+        if dup:
+            say(_('CrowdSec больше не читает дубли: %s', ', '.join(dup)))
+        if absent:
+            say(_('Из acquisition убраны пути, которых нет на сервере: %s', ', '.join(absent)))
+    return dup + absent
+
+
+# файлы, которые cscli setup подключает «на всякий случай»; на сервере aaPanel с Ubuntu/Debian их нет
+ABSENT_CANDIDATES = ['/var/log/secure', '/var/log/maillog', '/var/log/nginx/*.log', '/var/log/mysql/mysqld.log',
+                     '/var/log/mysql/error.log']
+
+
+def absent_files(files):
+    return [p for p in files if os.path.basename(p).startswith('setup.')]
 
 
 APPSEC_COLLECTIONS = ['crowdsecurity/appsec-virtual-patching', 'crowdsecurity/appsec-generic-rules']
