@@ -99,6 +99,7 @@ def status():
         return data
     data['service'] = core.service_state(SERVICE)
     data['hooks'] = read_hooks(core.read(CONFIG))
+    data['web_page'] = web_page_enabled()
     if data['service'] == 'active':
         data['counts'] = set_counts()
     return data
@@ -116,6 +117,100 @@ def write_hooks(forward):
     return False
 
 
+# ---------------------------------------------------------------- страница бана для сайтов
+# Обычно баунсер сам держит таблицы и режет забаненных на всех портах, и до страницы бана в nginx
+# они не доходят. В режиме «страница бана» баунсер работает в set-only: только наполняет наборы,
+# а таблицу и правила пишет плагин, пропуская 80 и 443 к nginx. Там баунсер в nginx видит те же
+# решения и отдаёт страницу бана. Таблицу перед каждым стартом баунсера создаёт drop-in systemd.
+DROPIN_DIR = '/etc/systemd/system/%s.service.d' % SERVICE
+DROPIN = os.path.join(DROPIN_DIR, 'aapanel-csw.conf')
+WEB_PORTS = '80, 443'
+
+
+def render_tables(forward):
+    """Скрипт nft: таблицы баунсера с наборами под set-only и правилами, пропускающими веб-порты.
+    add для таблицы и набора не трогает уже набранные адреса; цепочки пересобираются."""
+    out = []
+    for fam, table, setname, saddr in (('ip', 'crowdsec', 'crowdsec-blacklists', 'ip'), ('ip6', 'crowdsec6', 'crowdsec6-blacklists', 'ip6')):
+        typ = 'ipv4_addr' if fam == 'ip' else 'ipv6_addr'
+        out += ['add table %s %s' % (fam, table),
+                'add set %s %s %s { type %s; flags timeout; }' % (fam, table, setname, typ)]
+        hooks = ['input'] + (['forward'] if forward else [])
+        for hook in hooks:
+            chain = '%s-chain%s' % (table, '' if hook == 'input' else '-' + hook)
+            out += ['add chain %s %s %s { type filter hook %s priority -10; policy accept; }' % (fam, table, chain, hook),
+                    'flush chain %s %s %s' % (fam, table, chain)]
+            if hook == 'input':
+                out += ['add rule %s %s %s tcp dport { %s } return' % (fam, table, chain, WEB_PORTS),
+                        'add rule %s %s %s udp dport 443 return' % (fam, table, chain)]
+            out.append('add rule %s %s %s %s saddr @%s counter drop' % (fam, table, chain, saddr, setname))
+        if not forward:
+            out.append('delete chain %s %s %s-chain-forward' % (fam, table, table))
+    return '\n'.join(out) + '\n'
+
+
+def apply_tables(forward):
+    import tempfile
+    text = render_tables(forward)
+    if not forward:
+        # удалять несуществующую цепочку nft не даёт: убираем такие строки, если цепочки нет
+        code, out, __ = core.run(['nft', 'list', 'tables'], 10)
+        lines = []
+        for line in text.splitlines():
+            if line.startswith('delete chain'):
+                fam, table, chain = line.split()[2:5]
+                if core.run(['nft', 'list', 'chain', fam, table, chain], 10)[0] != 0:
+                    continue
+            lines.append(line)
+        text = '\n'.join(lines) + '\n'
+    fd, path = tempfile.mkstemp(suffix='.nft')
+    try:
+        with os.fdopen(fd, 'w') as f:
+            f.write(text)
+        code, out, err = core.run(['nft', '-f', path], 30)
+    finally:
+        os.remove(path)
+    if code != 0:
+        raise core.CsError(_('nftables не применил правила: %s', (err or out).strip()[-300:]))
+
+
+def set_only(text, on):
+    """set-only в обоих блоках nftables (ipv4 и ipv6) конфига баунсера."""
+    return re.sub(r'^([ \t]+set-only:[ \t]*)(true|false)', lambda m: m.group(1) + ('true' if on else 'false'), text, flags=re.M)
+
+
+def render_dropin(py):
+    """У службы баунсера свой ExecStartPre (проверка конфига -t), и в set-only он падает, если таблицы ещё
+    нет. Пустой ExecStartPre= сбрасывает список: сначала создаём таблицы, потом возвращаем проверку."""
+    return ('[Service]\nExecStartPre=\nExecStartPre=%s %s/cs_firewall.py tables\n'
+            'ExecStartPre=/usr/bin/crowdsec-firewall-bouncer -c %s -t\n' % (py, core.PLUGIN_DIR, CONFIG))
+
+
+def web_page_enabled():
+    return bool((core.load_settings().get('firewall') or {}).get('web_page'))
+
+
+def set_web_page(on, forward):
+    """Включает или выключает режим страницы бана и перезапускает баунсер."""
+    text = core.read(CONFIG)
+    if not text:
+        raise core.CsError(_('Нет конфига %s', CONFIG))
+    py = core.PANEL_PYTHON if os.path.exists(core.PANEL_PYTHON) else '/usr/bin/python3'
+    if on:
+        apply_tables(forward)
+        os.makedirs(DROPIN_DIR, exist_ok=True)
+        core.write_atomic(DROPIN, render_dropin(py))
+    elif os.path.exists(DROPIN):
+        os.remove(DROPIN)
+    core.write_atomic(CONFIG, set_only(text, on), 0o600)
+    core.run(['systemctl', 'daemon-reload'], 60)
+    if not on:
+        # свои таблицы убираем: баунсер без set-only создаст свои при старте
+        for fam, table in TABLES:
+            core.run(['nft', 'delete', 'table', fam, table], 20)
+    restart()
+
+
 def restart():
     code, out, err = core.run(['systemctl', 'restart', SERVICE], 60)
     if code != 0:
@@ -127,5 +222,23 @@ def enable(on):
         core.run(['systemctl', 'enable', SERVICE], 30)
         restart()
     else:
-        # при остановке баунсер сам удаляет свои таблицы nftables
+        # при остановке баунсер сам удаляет свои таблицы nftables; в set-only их держит плагин,
+        # и без баунсера в наборах остались бы старые баны: убираем сами
         core.run(['systemctl', 'disable', '--now', SERVICE], 60)
+        if web_page_enabled():
+            for fam, table in TABLES:
+                core.run(['nft', 'delete', 'table', fam, table], 20)
+
+
+def main(argv):
+    """ExecStartPre баунсера в режиме страницы бана: таблицы должны быть до его старта."""
+    if len(argv) > 1 and argv[1] == 'tables':
+        apply_tables('forward' in read_hooks(core.read(CONFIG)))
+        return 0
+    print('usage: cs_firewall.py tables')
+    return 2
+
+
+if __name__ == '__main__':
+    import sys
+    sys.exit(main(sys.argv))

@@ -195,6 +195,9 @@ EN = {
     '🌍 Страны: %s': '🌍 Countries: %s',
     '🧱 AppSec заблокировал: %d': '🧱 Blocked by AppSec: %d',
     # cs_services
+    'Сначала включите firewall-баунсер': 'Turn on the firewall bouncer first',
+    'Забаненные увидят страницу блокировки на сайтах; остальные порты закрыты для них как раньше': 'Banned addresses will see the block page on sites; other ports stay closed to them as before',
+    'Забаненные отрезаны на всех портах, страница блокировки не показывается': 'Banned addresses are cut off on all ports, the block page is not shown',
     'Из acquisition убраны пути, которых нет на сервере: %s': 'Removed from acquisition the paths that do not exist on the server: %s',
     'Ловушка включена: запрос к секретному файлу сразу даёт бан': 'Trap on: a request for a secret file means an instant ban',
     'Ловушка выключена': 'Trap off',

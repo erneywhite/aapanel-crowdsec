@@ -233,3 +233,30 @@ To                         Action      From
         self.assertEqual(d[3001], [{'name': 'kuma', 'proto': 'tcp', 'bind': '0.0.0.0'}])
         self.assertEqual(d[4500][0]['proto'], 'udp')
         self.assertEqual(d[3340][0]['bind'], '127.0.0.1')
+
+
+class FirewallWebPage(unittest.TestCase):
+
+    def test_tables(self):
+        import cs_firewall as fw
+        text = fw.render_tables(False)
+        self.assertIn('add set ip crowdsec crowdsec-blacklists { type ipv4_addr; flags timeout; }', text)
+        self.assertIn('add rule ip crowdsec crowdsec-chain tcp dport { 80, 443 } return', text)
+        self.assertIn('add rule ip6 crowdsec6 crowdsec6-chain ip6 saddr @crowdsec6-blacklists counter drop', text)
+        self.assertNotIn('hook forward', text)
+        self.assertLess(text.index('dport { 80, 443 } return'), text.index('ip saddr @crowdsec-blacklists counter drop'))
+        fwd = fw.render_tables(True)
+        self.assertIn('add chain ip crowdsec crowdsec-chain-forward { type filter hook forward priority -10; policy accept; }', fwd)
+        self.assertNotIn('delete chain', fwd)
+
+    def test_set_only(self):
+        import cs_firewall as fw
+        cfg = 'nftables:\n  ipv4:\n    enabled: true\n    set-only: false\n  ipv6:\n    set-only: false\n'
+        self.assertEqual(fw.set_only(cfg, True).count('set-only: true'), 2)
+        self.assertEqual(fw.set_only(fw.set_only(cfg, True), False), cfg)
+
+    def test_dropin(self):
+        import cs_firewall as fw
+        d = fw.render_dropin('/py')
+        self.assertTrue(d.startswith('[Service]\nExecStartPre=\nExecStartPre=/py '))
+        self.assertLess(d.index('cs_firewall.py tables'), d.index(' -t'))

@@ -230,6 +230,21 @@ class crowdsec_waf_main:
         return ok({'id': core.start_job('firewall', 'firewall')})
 
     @guarded
+    def firewall_web_page(self, get):
+        """Забаненным на сайтах показывать страницу бана: firewall пропускает 80 и 443 к nginx."""
+        if not firewall.installed() or core.service_state(firewall.SERVICE) != 'active':
+            return err(_('Сначала включите firewall-баунсер'))
+        on = arg_bool(get, 'enabled')
+        settings = core.load_settings()
+        fw = dict(settings.get('firewall') or {})
+        firewall.set_web_page(on, bool(fw.get('forward')))
+        fw['web_page'] = on
+        settings['firewall'] = fw
+        core.save_settings(settings)
+        return ok(msg=_('Забаненные увидят страницу блокировки на сайтах; остальные порты закрыты для них как раньше') if on
+                  else _('Забаненные отрезаны на всех портах, страница блокировки не показывается'))
+
+    @guarded
     def firewall_set(self, get):
         if not firewall.installed():
             return err(_('Firewall-баунсер не установлен'))

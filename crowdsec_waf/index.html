@@ -619,6 +619,9 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 
   var EN = {
     'Заблокировать IP': 'Block IP',
+    'показывать забаненным страницу блокировки на сайтах': 'show banned visitors the block page on sites',
+    'Порты 80 и 443 открыты забаненным: там их встречает страница блокировки.': 'Ports 80 and 443 stay open to banned addresses: the block page meets them there.',
+    'Забаненные отрезаны на всех портах: браузер покажет «не удаётся подключиться».': 'Banned addresses are cut off on all ports: the browser shows "cannot connect".',
     'Сейчас': 'Now',
     'не заблокирован': 'not blocked',
     'Атак в истории': 'Attacks in history',
@@ -1415,6 +1418,11 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       html += '<div class="line">' + esc(t('в блокировке: IPv4 {a}, IPv6 {b}', { a: fmtNum(f.counts.crowdsec || 0), b: fmtNum(f.counts.crowdsec6 || 0) })) + '</div>';
     }
     html += '<div style="margin-top:6px">' + sw('csw-fw-forward', fwd, running ? 'disabled' : '', esc(t('и проброшенные порты Docker (forward)'))) + '</div>';
+    if (f.installed && f.service === 'active') {
+      html += '<div style="margin-top:6px">' + sw('csw-fw-page', !!f.web_page, running ? 'disabled' : '', esc(t('показывать забаненным страницу блокировки на сайтах'))) + '</div>' +
+        '<div class="line">' + esc(f.web_page ? t('Порты 80 и 443 открыты забаненным: там их встречает страница блокировки.') :
+          t('Забаненные отрезаны на всех портах: браузер покажет «не удаётся подключиться».')) + '</div>';
+    }
     html += '<div class="csw-bar" style="margin:8px 0 0">' + (!f.installed
       ? '<button class="csw-btn sm main" data-act="fw-install"' + (running ? ' disabled' : '') + '>' + esc(t('Установить')) + '</button>'
       : (f.service === 'active'
@@ -2905,6 +2913,9 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     if (on) { go(); return; }
     layer.confirm(t('Выключить jail sshd в fail2ban? Его текущие баны снимутся, SSH дальше охраняет CrowdSec через firewall-баунсер. Вернуть можно здесь же.'),
       { title: 'fail2ban', btn: [t('Выключить'), t('Отмена')], closeBtn: 2 }, function (idx) { layer.close(idx); go(); });
+  });
+  $root.on('change', '#csw-fw-page', function () {
+    busy(api('firewall_web_page', { enabled: this.checked ? 1 : 0 })).then(done).then(loadFirewall, loadFirewall);
   });
   $root.on('change', '#csw-trap', function () {
     busy(api('trap_set', { enabled: this.checked ? 1 : 0 })).then(done).then(function () { loadRules('policy'); }, function () { loadRules('policy'); });

@@ -5,3 +5,5 @@ lua-resty-http   v0.18.0  https://github.com/ledgetech/lua-resty-http       (lib
 lua-resty-string v0.19    https://github.com/openresty/lua-resty-string   (lib/resty/string.lua only, BSD)
 
 templates/ban.html comes from lua-cs-bouncer v1.0.19 (templates/ban.html).
+
+Local change: plugins/crowdsec/ban.lua fills {{ip}} {{host}} {{uri}} {{time}} in the ban page (HTML-escaped).

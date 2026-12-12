@@ -42,6 +42,28 @@ end
 
 
 
+-- aaPanel CrowdSec WAF: адрес, сайт, запрос и время в странице бана. Путь и Host приходят от посетителя,
+-- поэтому всё экранируется, а длинный путь обрезается: страница не должна стать способом внедрить разметку.
+local function html_escape(v)
+    v = tostring(v or "")
+    return (v:gsub("[&<>\"']", { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;", ['"'] = "&quot;", ["'"] = "&#39;" }))
+end
+
+function M.render()
+    local uri = ngx.var.request_uri or ""
+    if #uri > 120 then uri = uri:sub(1, 117) .. "..." end
+    local values = {
+        ip = ngx.var.remote_addr,
+        host = ngx.var.host,
+        uri = uri,
+        time = os.date("%d.%m.%Y %H:%M:%S", ngx.time()),
+    }
+    return (M.template_str:gsub("{{(%w+)}}", function(k)
+        if values[k] ~= nil then return html_escape(values[k]) end
+        return "{{" .. k .. "}}"
+    end))
+end
+
 function M.apply(...)
     local args = {...}
     local ret_code = args[1]
@@ -61,10 +83,10 @@ function M.apply(...)
         return
     end
     if M.template_str ~= "" then
-        ngx.header.content_type = "text/html"
+        ngx.header.content_type = "text/html; charset=utf-8"
         ngx.header.cache_control = "no-cache"
         ngx.status = status
-        ngx.say(M.template_str)
+        ngx.say(M.render())
         ngx.exit(status)
         return
     end
