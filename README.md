@@ -70,7 +70,7 @@ Sites are not protected until you turn them on. The plugin adds the server's own
 
 ## Requirements
 
-- aaPanel 8 on Debian or Ubuntu with systemd (tested on aaPanel 8.0.8, Ubuntu 24.04, nginx 1.31). Service log checks expect rsyslog files (`/var/log/auth.log`, `/var/log/syslog`); on a journald-only system protection works, but the Services tab shows those logs as not read and the login journals stay empty.
+- aaPanel 8 on Debian or Ubuntu with systemd (tested on aaPanel 8.0.8, Ubuntu 24.04, nginx 1.31, nftables 1.0.9). Service log checks expect rsyslog files (`/var/log/auth.log`, `/var/log/syslog`); on a journald-only system protection works, but the Services tab shows those logs as not read and the login journals stay empty.
 - nginx installed by aaPanel **with the Lua module**. On x86_64 aaPanel builds nginx with Lua by default. Check with:
 
   ```
