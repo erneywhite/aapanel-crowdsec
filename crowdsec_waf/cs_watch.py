@@ -200,6 +200,11 @@ def check(now=None):
             cs_updates.refresh_lists()  # раз в сутки, только репозиторий CrowdSec
         except Exception:  # сеть или блокировка dpkg: проверим завтра, сторож из-за этого не падает
             pass
+    if core.installed() and core.service_state('crowdsec') == 'active':
+        try:
+            core.drop_shadowed_captchas()  # капча при бане того же адреса лишняя
+        except core.CsError:
+            pass
     if not s['enabled']:
         # правила портов держим в порядке всегда: это защита, а не уведомления
         restrict_check()

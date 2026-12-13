@@ -285,3 +285,16 @@ class AptPolicy(unittest.TestCase):
                                                          'crowdsec-firewall-bouncer-iptables': {'installed': '', 'candidate': '0.0.38'}})
         self.assertFalse(cs_updates.newer('1.8.3', '1.8.3'))
         self.assertFalse(cs_updates.newer('', '1.8.3'))
+
+
+class ShadowedCaptchas(unittest.TestCase):
+
+    def test_pick(self):
+        import cs_core
+        d = lambda i, v, t, until, origin='crowdsec': {'id': i, 'value': v, 'scope': 'Ip', 'type': t, 'until': until, 'origin': origin}
+        decisions = [d(1, '198.51.100.1', 'ban', 1000), d(2, '198.51.100.1', 'captcha', 900),   # перекрыта
+                     d(3, '198.51.100.2', 'ban', 500), d(4, '198.51.100.2', 'captcha', 900),    # переживёт бан
+                     d(5, '198.51.100.3', 'captcha', 900),                                     # бана нет
+                     d(6, '198.51.100.1', 'captcha', 800, 'CAPI')]                             # чужой список
+        self.assertEqual(cs_core.shadowed_captchas(decisions), [2])
+        self.assertEqual(cs_core.shadowed_captchas(decisions, '198.51.100.2'), [])

@@ -288,6 +288,37 @@ def go_duration_seconds(s):
     return int(sign * total)
 
 
+def shadowed_captchas(decisions, value=None):
+    """Капчи, которые перекрыты баном того же адреса: бан действует не меньше их. Капча, что переживёт
+    бан, остаётся, иначе после бана адрес вышел бы совсем чистым. Чужие списки (CAPI, lists) не трогаем."""
+    ban_until = {}
+    for d in decisions:
+        if d['type'] == 'ban' and d['scope'] in ('Ip', 'ip') and not d.get('simulated'):
+            ban_until[d['value']] = max(ban_until.get(d['value'], 0), d['until'])
+    return [d['id'] for d in decisions
+            if d['type'] == 'captcha' and d['value'] in ban_until and (value is None or d['value'] == value)
+            and d.get('origin') in ('crowdsec', 'cscli') and d['until'] <= ban_until[d['value']] + 60]  # минута допуска: выданы почти одновременно
+
+
+def drop_shadowed_captchas(value=None):
+    """Удаляет капчи, перекрытые баном. Возвращает число удалённых."""
+    args = ['decisions', 'list'] + (['--ip', value] if value else [])
+    total = 0
+    # cscli показывает по одному решению каждого типа на адрес, а капч у сканера бывает несколько
+    # (по одной на сценарий): удаляем, пока перекрытые капчи не кончатся
+    for __ in range(20):
+        ids = shadowed_captchas(flatten_decisions(cscli_json(args, 60)), value)
+        if not ids:
+            break
+        for did in ids[:500]:
+            try:
+                cscli(['decisions', 'delete', '--id', str(did)])
+                total += 1
+            except CsError:
+                pass
+    return total
+
+
 def flatten_decisions(alerts):
     """cscli decisions list -o json отдаёт алерты с вложенными решениями: разворачиваем в строки."""
     out = []

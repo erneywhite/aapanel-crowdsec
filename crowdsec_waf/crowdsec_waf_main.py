@@ -698,6 +698,11 @@ class crowdsec_waf_main:
             return err(_('Это ваш текущий IP: так вы закроете себе доступ к сайтам'))
         flag = '-i' if scope == 'ip' else '-r'
         core.cscli(['decisions', 'add', flag, value, '-d', duration, '-R', reason, '-t', 'ban'])
+        if flag == '--ip':
+            try:
+                core.drop_shadowed_captchas(value)  # бан главнее: капча этого адреса больше не нужна
+            except core.CsError:
+                pass
         dash.drop_cache()
         return ok(msg=_('%s заблокирован на %s', value, duration))
 
