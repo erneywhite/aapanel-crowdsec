@@ -194,6 +194,12 @@ def check(now=None):
     import cs_nginx
     now = int(now or time.time())
     s = settings()
+    if core.installed():
+        try:
+            import cs_updates
+            cs_updates.refresh_lists()  # раз в сутки, только репозиторий CrowdSec
+        except Exception:  # сеть или блокировка dpkg: проверим завтра, сторож из-за этого не падает
+            pass
     if not s['enabled']:
         # правила портов держим в порядке всегда: это защита, а не уведомления
         restrict_check()
@@ -257,6 +263,16 @@ def check(now=None):
         missing = restrict_check()
         transition('restrict', missing, block('🔴', _('Правила портов пропали из nftables'), [_('Восстановить не удалось.')]),
                    block('🟢', _('Правила портов снова на месте')))
+
+    if core.installed():
+        # о новой версии пакета пишем один раз
+        import cs_updates
+        seen = st.setdefault('updates_seen', {})
+        for pkg, v in cs_updates.status().items():
+            if v['newer'] and seen.get(pkg) != v['candidate']:
+                msgs.append(block('🆕', _('Вышла новая версия'), ['%s: %s → %s' % (pkg, v['installed'], v['candidate']),
+                                                                   _('Обновить можно в окне плагина: «Статус» → «Сводка».')]))
+                seen[pkg] = v['candidate']
 
     if s['on_surge'] and core.installed():
         try:

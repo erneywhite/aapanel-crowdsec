@@ -193,6 +193,13 @@ EN = {
     '🌍 Страны: %s': '🌍 Countries: %s',
     '🧱 AppSec заблокировал: %d': '🧱 Blocked by AppSec: %d',
     # cs_services
+    'Обновляю списки пакетов репозитория CrowdSec': 'Refreshing the package lists of the CrowdSec repository',
+    'Новых версий нет': 'No new versions',
+    'CrowdSec не запустился после обновления, смотрите journalctl -u crowdsec': 'CrowdSec did not start after the upgrade, see journalctl -u crowdsec',
+    'Firewall-баунсер не запустился после обновления, смотрите journalctl -u %s': 'The firewall bouncer did not start after the upgrade, see journalctl -u %s',
+    '%s теперь версии %s': '%s is now version %s',
+    'Вышла новая версия': 'A new version is out',
+    'Обновить можно в окне плагина: «Статус» → «Сводка».': 'You can upgrade in the plugin window: Status → Summary.',
     'С Cloudflare подходят только CF-Connecting-IP и X-Forwarded-For': 'With Cloudflare only CF-Connecting-IP and X-Forwarded-For are safe',
     'С Cloudflare и своими прокси вместе выберите X-Forwarded-For: его Cloudflare тоже передаёт, а CF-Connecting-IP через свой прокси можно подделать': 'With both Cloudflare and your own proxies choose X-Forwarded-For: Cloudflare sends it too, while CF-Connecting-IP can be forged through your own proxy',
     'Слишком много подсетей (%d), выберите меньше стран': 'Too many subnets (%d), choose fewer countries',

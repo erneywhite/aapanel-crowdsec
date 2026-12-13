@@ -23,6 +23,7 @@ import cs_watch as watch  # noqa: E402
 import cs_restrict as restrict  # noqa: E402
 import cs_services as services  # noqa: E402
 import cs_geo as geo  # noqa: E402
+import cs_updates as updates  # noqa: E402
 from cs_i18n import _  # noqa: E402
 
 # Процесс панели живёт долго и держит модули в памяти: без reload новая версия плагина
@@ -37,6 +38,7 @@ firewall = importlib.reload(firewall)
 watch = importlib.reload(watch)
 restrict = importlib.reload(restrict)
 geo = importlib.reload(geo)
+updates = importlib.reload(updates)
 services = importlib.reload(services)
 
 
@@ -120,6 +122,9 @@ class crowdsec_waf_main:
             data['bouncer'] = self._bouncer_info()
             data['appsec_listen'] = self._port_open(int(core.appsec_listen().rsplit(':', 1)[1]))
             data['appsec_addr'] = core.appsec_listen()
+        if data.get('installed'):
+            # apt-cache policy читает только локальные списки; раз в 5 минут хватает
+            data['updates'] = dash._cached('updates', 300, updates.status)
             try:
                 data['decision_counts'] = core.decision_counts(
                     core.cscli_json(['metrics', 'show', 'decisions'], 30))
@@ -229,6 +234,17 @@ class crowdsec_waf_main:
         data = firewall.status()
         data['my_ip'] = client_ip()
         return ok(data)
+
+    @guarded
+    def packages_upgrade(self, get):
+        """Обновить CrowdSec и firewall-баунсер до версий из packagecloud: фоновая задача с логом."""
+        if not core.installed():
+            return err(_('CrowdSec не установлен'))
+        try:
+            os.remove(os.path.join(dash.CACHE_DIR, 'updates.json'))  # после обновления окно сразу покажет новые версии
+        except OSError:
+            pass
+        return ok({'id': core.start_job('upgrade', 'upgrade')})
 
     @guarded
     def firewall_install(self, get):

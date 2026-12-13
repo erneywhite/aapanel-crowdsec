@@ -646,6 +646,11 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   var LANG = 'ru';
 
   var EN = {
+    'есть {v}': '{v} available',
+    'Обновить CrowdSec и firewall-баунсер до новых версий? Службы перезапустятся, защита прервётся на несколько секунд.': 'Upgrade CrowdSec and the firewall bouncer to the new versions? The services restart and protection pauses for a few seconds.',
+    'Обновление': 'Upgrade',
+    'Обновление пакетов': 'Package upgrade',
+
     'Local API': 'Local API',
     'OWASP CRS: только сигналы, без блокировки': 'OWASP CRS: alerts only, no blocking',
     'WAF на запросах': 'WAF on requests',
@@ -1306,7 +1311,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 
   // ---------------------------------------------------------------- статус
 
-  var JOB_TITLES = { setup: 'Настройка', appsec: 'Включение AppSec', traffic: 'Сбор статистики', rotate: 'Ротация логов', firewall: 'Установка файрвола' };
+  var JOB_TITLES = { setup: 'Настройка', appsec: 'Включение AppSec', traffic: 'Сбор статистики', rotate: 'Ротация логов', firewall: 'Установка файрвола', upgrade: 'Обновление пакетов' };
   var JOB_STATES = { running: 'выполняется', done: 'готово', failed: 'ошибка', lost: 'прервана' };
 
   // Точечная перерисовка: меняем только узлы, чья разметка изменилась, остальные (и уже нарисованные
@@ -1390,6 +1395,11 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     return '<section class="csw-comp"><header><span class="csw-dot ' + (cls || '') + '"></span><b>' + esc(title) + '</b>' +
       (sub ? '<span class="sub">' + esc(sub) + '</span>' : '') + '<span class="grow"></span>' + (right || '') + '</header>';
   }
+  // версия пакета без суффикса сборки: 1.8.4 вместо 1.8.4-1~noble
+  function shortVer(v) { return String(v || '').replace(/[-~+].*$/, ''); }
+  function upgradeBtn(running) {
+    return '<div class="foot"><button class="csw-btn sm main" data-act="pkg-upgrade"' + (running ? ' disabled' : '') + '>' + esc(t('Обновить')) + '</button></div>';
+  }
   function state_(ok, text) { return chip(text, ok === true ? 'ok' : ok === false ? 'bad' : ''); }
   // строки «параметр — значение»; raw: значение уже размечено
   function kv(rows, raw) {
@@ -1420,9 +1430,12 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     // CrowdSec
     var csOk = d.installed && d.service === 'active' && d.version_ok && d.lapi !== false;
     html += compOpen(csOk ? 'ok' : 'bad', t('CrowdSec'), '', d.installed ? state_(csOk, csOk ? t('работает') : t('не работает')) : state_(false, t('не установлен')));
+    var csUp = (d.updates || {}).crowdsec;
     if (d.installed) {
-      html += kv([[t('Версия'), (d.version || '?') + (d.version_ok ? '' : ' · ' + t('нужна версия не ниже {v}', { v: d.min_version }))], [t('Служба'), d.service],
-                  d.service === 'active' ? [t('Local API'), d.lapi ? t('отвечает') : t('не отвечает')] : null]);
+      html += kv([[t('Версия'), esc(d.version || '?') + (d.version_ok ? '' : ' · ' + esc(t('нужна версия не ниже {v}', { v: d.min_version }))) +
+                    (csUp && csUp.newer ? ' ' + chip(t('есть {v}', { v: shortVer(csUp.candidate) }), 'warn') : '')], [t('Служба'), esc(d.service)],
+                  d.service === 'active' ? [t('Local API'), esc(d.lapi ? t('отвечает') : t('не отвечает'))] : null], true);
+      if (csUp && csUp.newer) html += upgradeBtn(running);
     }
     html += '</section>';
     // nginx
@@ -1487,8 +1500,10 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     html = '<header><span class="csw-dot ' + (!f.installed ? '' : on ? 'ok' : 'warn') + '"></span><b>' + esc(t('Файрвол')) + '</b><span class="sub">nftables</span><span class="grow"></span>' +
       (f.installed ? state_(on ? true : null, on ? t('работает') : t('остановлен')) : state_(null, t('не установлен'))) + '</header>';
     html += '<p class="note">' + esc(t('Баны действуют на весь сервер: SSH, почта, панель, сайты.')) + '</p>';
-    if (f.installed && f.counts) {
-      html += kv([[t('В блокировке'), 'IPv4 ' + fmtNum(f.counts.crowdsec || 0) + ' · IPv6 ' + fmtNum(f.counts.crowdsec6 || 0)]]);
+    var ups = (state.status && state.status.updates) || {}, fwUp = ups['crowdsec-firewall-bouncer-nftables'] || ups['crowdsec-firewall-bouncer-iptables'];
+    if (f.installed) {
+      html += kv([fwUp ? [t('Версия'), esc(shortVer(fwUp.installed)) + (fwUp.newer ? ' ' + chip(t('есть {v}', { v: shortVer(fwUp.candidate) }), 'warn') : '')] : null,
+                  f.counts ? [t('В блокировке'), esc('IPv4 ' + fmtNum(f.counts.crowdsec || 0) + ' · IPv6 ' + fmtNum(f.counts.crowdsec6 || 0))] : null], true);
     }
     html += sw('csw-fw-forward', fwd, running ? 'disabled' : '', esc(t('и проброшенные порты Docker (forward)')));
     if (on) {
@@ -1496,7 +1511,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
         '<p class="note">' + esc(f.web_page ? t('Порты 80 и 443 открыты забаненным: там их встречает страница блокировки.') :
           t('Забаненные отрезаны на всех портах: браузер покажет «не удаётся подключиться».')) + '</p>';
     }
-    html += '<div class="foot">' + (!f.installed
+    html += '<div class="foot">' + (fwUp && fwUp.newer ? '<button class="csw-btn sm main" data-act="pkg-upgrade"' + (running ? ' disabled' : '') + '>' + esc(t('Обновить')) + '</button>' : '') + (!f.installed
       ? '<button class="csw-btn sm main" data-act="fw-install"' + (running ? ' disabled' : '') + '>' + esc(t('Установить')) + '</button>'
       : (on ? '<button class="csw-btn sm danger" data-act="fw-off">' + esc(t('Выключить')) + '</button>'
         : '<button class="csw-btn sm main" data-act="fw-on">' + esc(t('Включить')) + '</button>')) + '</div>';
@@ -3134,6 +3149,13 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       case 'capi': checkCapi(true); break;
       case 'ban-form': banForm($(this).attr('data-ip') || ''); break;
       case 'ri-save': saveRealIp(false); break;
+      case 'pkg-upgrade':
+        layer.confirm(t('Обновить CrowdSec и firewall-баунсер до новых версий? Службы перезапустятся, защита прервётся на несколько секунд.'),
+          { title: t('Обновление'), btn: [t('Обновить'), t('Отмена')], closeBtn: 2 }, function (idx) {
+            layer.close(idx);
+            startJob('packages_upgrade');
+          });
+        break;
       case 'geo-save': saveGeo(); break;
       case 'ri-refresh': saveRealIp(true); break;
       case 'decisions-reload': loadStatus(); loadDecisions(); break;

@@ -653,10 +653,44 @@ def install_firewall():
     say(_('Firewall-баунсер работает. Адресов в блокировке: IPv4 %d, IPv6 %d', counts.get('crowdsec', 0), counts.get('crowdsec6', 0)))
 
 
+def upgrade_packages():
+    """Обновление CrowdSec и firewall-баунсера из packagecloud. Свои настройки пакета не трогаем (--force-confold)."""
+    import cs_updates
+    ensure_repo()
+    ensure_pin()
+    say(_('Обновляю списки пакетов репозитория CrowdSec'))
+    cs_updates.refresh_lists(force=True)
+    st = cs_updates.status()
+    todo = [p for p, v in st.items() if v['newer']]
+    if not todo:
+        say(_('Новых версий нет'))
+        return
+    for p in todo:
+        say('%s: %s → %s' % (p, st[p]['installed'], st[p]['candidate']))
+    fw_was = core.service_state(firewall.SERVICE)
+    sh(['apt-get', 'install', '-y', '--only-upgrade'] + APT_OPTS + todo, 900)
+    sync_lapi_credentials()
+    # пакет перезапускает службы сам; ждём, пока CrowdSec снова ответит
+    for __ in range(30):
+        if core.service_state('crowdsec') == 'active' and core.lapi_ok():
+            break
+        time.sleep(2)
+    if core.service_state('crowdsec') != 'active':
+        raise StepError(_('CrowdSec не запустился после обновления, смотрите journalctl -u crowdsec'))
+    if fw_was == 'active' and core.service_state(firewall.SERVICE) != 'active':
+        core.run(['systemctl', 'restart', firewall.SERVICE], 60)
+        time.sleep(3)
+        if core.service_state(firewall.SERVICE) != 'active':
+            raise StepError(_('Firewall-баунсер не запустился после обновления, смотрите journalctl -u %s', firewall.SERVICE))
+    after = cs_updates.status()
+    for p in todo:
+        say(_('%s теперь версии %s', p, (after.get(p) or {}).get('installed', '?')))
+
+
 def main(argv):
     kind = argv[1] if len(argv) > 1 else ''
     steps = {'setup': setup, 'appsec': apply_appsec, 'uninstall': uninstall,
-             'traffic': collect_traffic, 'rotate': rotate_now, 'firewall': install_firewall}
+             'traffic': collect_traffic, 'rotate': rotate_now, 'firewall': install_firewall, 'upgrade': upgrade_packages}
     if kind not in steps:
         print('usage: cs_setup.py setup|appsec')
         return 2

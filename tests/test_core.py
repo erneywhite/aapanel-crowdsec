@@ -273,3 +273,15 @@ class Endpoints(unittest.TestCase):
             self.assertEqual(core.service_state('postfix'), 'absent')
         with mock.patch.object(core, 'run', side_effect=[(3, 'inactive\n', ''), (0, 'loaded\n', '')]):
             self.assertEqual(core.service_state('postfix'), 'inactive')
+
+
+class AptPolicy(unittest.TestCase):
+
+    def test_parse(self):
+        import cs_updates
+        text = ('crowdsec:\n  Installed: 1.8.3\n  Candidate: 1.8.4\n  Version table:\n'
+                'crowdsec-firewall-bouncer-iptables:\n  Installed: (none)\n  Candidate: 0.0.38\n')
+        self.assertEqual(cs_updates.parse_policy(text), {'crowdsec': {'installed': '1.8.3', 'candidate': '1.8.4'},
+                                                         'crowdsec-firewall-bouncer-iptables': {'installed': '', 'candidate': '0.0.38'}})
+        self.assertFalse(cs_updates.newer('1.8.3', '1.8.3'))
+        self.assertFalse(cs_updates.newer('', '1.8.3'))
