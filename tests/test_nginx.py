@@ -335,3 +335,49 @@ class RestrictSafety(unittest.TestCase):
         import cs_services
         with mock.patch.object(cs_services, 'ssh_ports', return_value=[2222]), mock.patch.object(r, 'panel_port', return_value=41645):
             self.assertEqual(r.critical_ports(), {22, 2222, 41645})
+
+    def test_child_src(self):
+        conf = 'server {\n    add_header Content-Security-Policy "default-src \'self\'; child-src \'self\' https://www.youtube.com" always;\n}\n'
+        on = nginx.csp_patch(conf, True)
+        self.assertIn("frame-src 'self' https://www.youtube.com $csw_captcha_src", on)
+
+
+class RestrictRebuild(unittest.TestCase):
+
+    def test_needs_rebuild(self):
+        import json as _json
+        import cs_restrict as r
+        d = tempfile.mkdtemp()
+        try:
+            sf = os.path.join(d, 's.json')
+            ip_out = '1: lo    inet 127.0.0.1/8 scope host lo\n3: docker0    inet 172.17.0.1/16 scope global docker0\n'
+            with mock.patch.object(r, 'STATE_FILE', sf), mock.patch.object(r.core, 'run', return_value=(0, ip_out, '')), \
+                    mock.patch.object(r, 'current_allowlist', return_value=['198.51.100.7']):
+                self.assertTrue(r.needs_rebuild())
+                open(sf, 'w').write(_json.dumps({'nets': sorted(r.own_networks(ip_out)), 'degraded': False}))
+                self.assertFalse(r.needs_rebuild())
+                open(sf, 'w').write(_json.dumps({'nets': ['127.0.0.0/8'], 'degraded': False}))
+                self.assertTrue(r.needs_rebuild())
+                open(sf, 'w').write(_json.dumps({'nets': sorted(r.own_networks(ip_out)), 'degraded': True}))
+                self.assertTrue(r.needs_rebuild())
+        finally:
+            shutil.rmtree(d)
+
+
+class LapiCredentials(unittest.TestCase):
+
+    def test_only_local_urls(self):
+        import cs_setup as st
+        d = tempfile.mkdtemp()
+        try:
+            local, remote = os.path.join(d, 'l.yaml'), os.path.join(d, 'r.yaml')
+            open(local, 'w').write('url: http://127.0.0.1:8080/\nlogin: x\n')
+            open(remote, 'w').write('api_url: https://lapi.example.com:8080/\n')
+            with mock.patch.object(st, 'LAPI_CREDENTIALS', local), mock.patch.object(st.firewall, 'CONFIG', remote), \
+                    mock.patch.object(st.core, 'lapi_url', return_value='http://127.0.0.1:8083'), \
+                    mock.patch.object(st.core, 'write_atomic', side_effect=lambda p, t, m=0o644: open(p, 'w').write(t)):
+                st.sync_lapi_credentials()
+            self.assertIn('url: http://127.0.0.1:8083/', open(local).read())
+            self.assertIn('https://lapi.example.com:8080/', open(remote).read())
+        finally:
+            shutil.rmtree(d)

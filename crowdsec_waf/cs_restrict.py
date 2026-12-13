@@ -31,6 +31,7 @@ PANEL_PORT_FILE = '/www/server/panel/data/port.pl'
 ALWAYS4 = ['127.0.0.0/8']
 ALWAYS6 = ['::1/128', 'fe80::/10']
 ALLOW_CACHE = os.path.join(core.DATA_DIR, 'restrict-allowlist.json')
+STATE_FILE = os.path.join(core.DATA_DIR, 'restrict-state.json')
 # порты сайтов закрывать здесь нельзя: так пропадут все сайты; для них есть защита по сайтам
 FORBIDDEN = {80, 443}
 
@@ -226,6 +227,20 @@ def dropped():
     return sum(int(x) for x in re.findall(r'counter packets (\d+)', out))
 
 
+def needs_rebuild():
+    """Таблица собрана со «своими сетями», которых уже нет или стало больше (Docker и VPN поднялись после
+    загрузки, новый compose-проект), или без белого списка (CrowdSec ещё не отвечал): пора пересобрать."""
+    try:
+        with open(STATE_FILE, encoding='utf-8') as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        return True
+    if state.get('degraded') and current_allowlist() is not None:
+        return True
+    __, out, __ = core.run(['ip', '-o', 'addr', 'show'], 10)
+    return sorted(own_networks(out)) != state.get('nets')
+
+
 def table_exists():
     code, __, __ = core.run(['nft', 'list', 'table', 'inet', TABLE], 20)
     return code == 0
@@ -245,6 +260,7 @@ def apply(ports=None, closed=None):
         remove()
         return
     allow = current_allowlist()
+    degraded = allow is None
     if allow is None:
         # белого списка нет совсем: критичные порты не трогаем, чтобы не закрыть их от админа
         allow = []
@@ -252,6 +268,7 @@ def apply(ports=None, closed=None):
         ports = [p for p in ports if not any(port_range(p)[0] <= c <= port_range(p)[1] for c in crit)]
     __, out, __ = core.run(['ip', '-o', 'addr', 'show'], 10)
     own = own_networks(out)
+    state = {'nets': sorted(own), 'degraded': degraded}
     v4, v6 = allow_entries(allow, own)
     int4, int6 = allow_entries([], own)
     text = render(ports, v4, v6, closed, int4, int6)
@@ -267,6 +284,10 @@ def apply(ports=None, closed=None):
             raise core.CsError(_('nftables не применил правила: %s', (e or o).strip()[-300:]))
     finally:
         os.remove(path)
+    try:
+        core.write_json(STATE_FILE, state)
+    except OSError:
+        pass
 
 
 def listening():
@@ -384,7 +405,7 @@ def overview():
 def render_service(python, plugin_dir):
     return '''[Unit]
 Description=CrowdSec WAF for aaPanel: restore service port restrictions (nftables)
-After=network-online.target crowdsec.service
+After=network-online.target crowdsec.service docker.service
 Wants=network-online.target
 
 [Service]

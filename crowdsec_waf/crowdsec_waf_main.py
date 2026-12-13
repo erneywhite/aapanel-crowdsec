@@ -105,6 +105,7 @@ class crowdsec_waf_main:
             data['lapi'] = core.lapi_ok()
             data['bouncer'] = self._bouncer_info()
             data['appsec_listen'] = self._port_open(int(core.appsec_listen().rsplit(':', 1)[1]))
+            data['appsec_addr'] = core.appsec_listen()
             try:
                 data['decision_counts'] = core.decision_counts(
                     core.cscli_json(['metrics', 'show', 'decisions'], 30))

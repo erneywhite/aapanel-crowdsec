@@ -765,7 +765,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'AppSec (WAF на запросах)': 'AppSec (request WAF)',
     'Виртуальные патчи и общие правила': 'Virtual patching and generic rules',
     'OWASP CRS (только сигналы, без блокировки)': 'OWASP CRS (signals only, no blocking)',
-    'слушает 127.0.0.1:7422': 'listening on 127.0.0.1:7422',
+    'слушает {a}': 'listening on {a}',
     'не слушает': 'not listening',
     'Сообщество (Central API)': 'Community (Central API)',
     'проверить': 'check',
@@ -1362,7 +1362,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     html += '</div>';
     // AppSec
     var st = d.settings || {};
-    html += '<div class="csw-card ' + (!st.appsec ? '' : d.appsec_listen ? 'st-ok' : 'st-bad') + '"><h4>' + esc(t('AppSec (WAF на запросах)')) + (st.appsec ? tag(d.appsec_listen === true, d.appsec_listen ? t('слушает 127.0.0.1:7422') : t('не слушает')) : '') + '</h4>';
+    html += '<div class="csw-card ' + (!st.appsec ? '' : d.appsec_listen ? 'st-ok' : 'st-bad') + '"><h4>' + esc(t('AppSec (WAF на запросах)')) + (st.appsec ? tag(d.appsec_listen === true, d.appsec_listen ? t('слушает {a}', { a: d.appsec_addr || '127.0.0.1:7422' }) : t('не слушает')) : '') + '</h4>';
     html += '<div>' + sw('csw-appsec', st.appsec, running || !d.installed ? 'disabled' : '', esc(t('Виртуальные патчи и общие правила'))) + '</div>';
     html += '<div style="margin-top:4px">' + sw('csw-crs', st.crs, running || !d.installed || !st.appsec ? 'disabled' : '', esc(t('OWASP CRS (только сигналы, без блокировки)'))) + '</div>';
     html += '</div>';

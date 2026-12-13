@@ -271,6 +271,13 @@ def ensure_crowdsec():
     ver = core.version()
     if ver and ver >= core.MIN_VERSION:
         say(_('CrowdSec %s уже установлен', '.'.join(map(str, ver))))
+        # стоит, но не поднимается, потому что 8080 занят чужой программой: переносим LAPI и перезапускаем
+        if core.service_state('crowdsec') != 'active' and not os.path.exists(LAPI_LOCAL):
+            owner = core.port_owner(8080)
+            if owner is not None and 'crowdsec' not in owner:
+                choose_lapi_port()
+                sync_lapi_credentials()
+                core.run(['systemctl', 'restart', 'crowdsec'], 120)
         return
     ensure_repo()
     ensure_pin()
@@ -294,7 +301,8 @@ LAPI_CREDENTIALS = '/etc/crowdsec/local_api_credentials.yaml'
 def choose_lapi_port():
     """До установки CrowdSec: если 8080 уже занят (Tomcat, Java, Docker), Local API переносится на свободный
     порт через config.yaml.local, иначе CrowdSec просто не стартует."""
-    if os.path.exists(LAPI_LOCAL) or core.port_owner(8080) is None:
+    owner = core.port_owner(8080)
+    if os.path.exists(LAPI_LOCAL) or owner is None or 'crowdsec' in owner:
         return
     port = core.free_port(8081, 8100)
     if not port:
@@ -309,7 +317,9 @@ def sync_lapi_credentials():
     url = core.lapi_url() + '/'
     for path, key in ((LAPI_CREDENTIALS, 'url'), (firewall.CONFIG, 'api_url')):
         text = core.read(path)
-        if not text:
+        m = re.search(r'^%s:\s*(\S+)' % key, text or '', re.M)
+        # трогаем только локальный адрес: агент, настроенный на удалённый LAPI, оставляем как есть
+        if not m or not re.match(r'^https?://(127\.0\.0\.1|localhost|\[::1\])(:|/|$)', m.group(1)):
             continue
         new = re.sub(r'^(%s:\s*).*$' % key, r'\g<1>' + url, text, count=1, flags=re.M)
         if new != text:

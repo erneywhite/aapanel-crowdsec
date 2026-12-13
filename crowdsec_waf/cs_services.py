@@ -254,14 +254,20 @@ def login_summary(items, now=None, hours=24):
 # ---------------------------------------------------------------- цепочка защиты
 
 def ssh_ports():
+    """Порты SSH: sshd -T даёт итоговые значения с учётом Include и регистра; без него читаем конфиги."""
+    code, out, __ = core.run(['sshd', '-T'], 10)
+    if code == 0:
+        ports = sorted({int(m) for m in re.findall(r'^port\s+(\d+)', out, re.M | re.I)})
+        if ports:
+            return ports
     ports = []
     for line in core.read('/etc/ssh/sshd_config').splitlines():
-        m = re.match(r'^\s*Port\s+(\d+)', line)
+        m = re.match(r'^\s*Port\s+(\d+)', line, re.I)
         if m:
             ports.append(int(m.group(1)))
     for path in glob.glob('/etc/ssh/sshd_config.d/*.conf'):
         for line in core.read(path).splitlines():
-            m = re.match(r'^\s*Port\s+(\d+)', line)
+            m = re.match(r'^\s*Port\s+(\d+)', line, re.I)
             if m:
                 ports.append(int(m.group(1)))
     return sorted(set(ports)) or [22]

@@ -170,6 +170,12 @@ def check(now=None):
     rst = cs_restrict.settings()
     if rst['ports'] or rst['closed']:
         missing = not cs_restrict.table_exists()
+        if not missing:
+            try:
+                if cs_restrict.needs_rebuild():
+                    cs_restrict.apply()
+            except core.CsError:
+                pass
         if missing:
             try:
                 cs_restrict.apply()

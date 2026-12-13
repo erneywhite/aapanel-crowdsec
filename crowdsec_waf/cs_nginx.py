@@ -359,6 +359,11 @@ def _csp_value(value, on):
             i = names.index(d)
             vals = [v for v in parts[i].split()[1:] if v != "'none'"]
             parts[i] = ' '.join([d] + vals + [CSP_VAR])
+        elif d == 'frame-src' and 'child-src' in names:
+            # без frame-src фреймы подчиняются child-src: берём его значения, а не default-src
+            base = [v for v in parts[names.index('child-src')].split()[1:] if v != "'none'"]
+            parts.append(' '.join([d] + base + [CSP_VAR]))
+            names.append(d)
         elif default is not None:
             parts.append(' '.join([d] + default + [CSP_VAR]))
             names.append(d)
