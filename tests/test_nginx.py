@@ -381,3 +381,69 @@ class LapiCredentials(unittest.TestCase):
             self.assertIn('https://lapi.example.com:8080/', open(remote).read())
         finally:
             shutil.rmtree(d)
+
+
+class RealIp(unittest.TestCase):
+
+    def test_lines(self):
+        self.assertEqual(nginx.realip_lines({'cloudflare': False, 'proxies': []}), '')
+        cf = nginx.realip_lines({'cloudflare': True, 'proxies': [], 'header': 'CF-Connecting-IP'})
+        self.assertIn('set_real_ip_from 173.245.48.0/20;', cf)
+        self.assertIn('real_ip_header CF-Connecting-IP;', cf)
+        own = nginx.realip_lines({'cloudflare': False, 'proxies': ['10.0.0.5/32'], 'header': 'CF-Connecting-IP'})
+        self.assertIn('real_ip_header X-Forwarded-For;', own)
+        self.assertIn('set_real_ip_from 10.0.0.5/32;', own)
+        self.assertIn('real_ip_header X-Forwarded-For;', nginx.render_http_conf(False, cpath=[], real_ip={'proxies': ['10.0.0.5/32'], 'header': 'X-Forwarded-For'}))
+
+    def test_check(self):
+        self.assertEqual(nginx.check_real_ip({'proxies': ['10.0.0.5', ' '], 'header': 'X-Real-IP'})['proxies'], ['10.0.0.5/32'])
+        for bad in ({'proxies': ['0.0.0.0/0']}, {'proxies': ['junk']}, {'header': 'Host'}):
+            with self.assertRaises(core.CsError, msg=bad):
+                nginx.check_real_ip(bad)
+
+
+class Geo(unittest.TestCase):
+
+    def test_check(self):
+        import cs_geo
+        self.assertEqual(cs_geo.check({'countries': ['cn', ' KP', 'CN', ''], 'asns': ['AS14061', '16276', 'as14061']}),
+                         {'countries': ['CN', 'KP'], 'asns': [14061, 16276]})
+        for bad in ({'countries': ['CHN']}, {'countries': ['1A']}, {'asns': ['ASX']}, {'asns': ['0']}):
+            with self.assertRaises(core.CsError, msg=bad):
+                cs_geo.check(bad)
+
+    def test_render(self):
+        import cs_restrict as r
+        text = r.render([], ['127.0.0.0/8'], ['::1/128'], geo4=['203.0.113.0/24'], geo6=['2001:db8::/32'])
+        self.assertIn('elements = { 203.0.113.0/24 }', text)
+        self.assertIn('ct state new ip saddr @geo4 ip saddr != @allow4 counter drop', text)
+        self.assertIn('ct state new ct status dnat ip6 saddr @geo6 ip6 saddr != @allow6 counter drop', text)
+        self.assertIn('set geo4 { type ipv4_addr; flags interval; auto-merge; }', r.render([22], [], []))
+
+
+class Webhook(unittest.TestCase):
+
+    def test_formats(self):
+        import json as _json
+        import cs_watch as w
+        sent = []
+
+        class Resp:
+            status = 204
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def fake(req, timeout=0):
+            sent.append(req)
+            return Resp()
+        text = w.block('✅', 'Проверка <связи>', ['строка'])
+        with mock.patch.object(w.urllib.request, 'urlopen', side_effect=fake):
+            for fmt in ('slack', 'discord', 'json', 'ntfy'):
+                self.assertEqual(w.send(text, {'webhook': 'https://example.com/hook', 'webhook_format': fmt}), (True, ''))
+        self.assertIn('Проверка <связи>', _json.loads(sent[0].data)['text'])
+        self.assertNotIn('<b>', _json.loads(sent[1].data)['content'])
+        self.assertEqual(_json.loads(sent[2].data)['title'], 'CrowdSec WAF')
+        self.assertEqual(sent[3].get_header('Content-type'), 'text/plain; charset=utf-8')
+        self.assertFalse(w.check_webhook('ftp://x'))
+        self.assertTrue(w.check_webhook('https://ntfy.sh/topic'))
+        self.assertEqual(w.channels({'tg_token': 'x', 'tg_chat': '1', 'webhook': 'https://a/b'}), ['telegram', 'webhook'])

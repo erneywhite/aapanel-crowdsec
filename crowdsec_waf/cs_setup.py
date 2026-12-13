@@ -474,7 +474,7 @@ def setup():
     say(_('Включаю сторожа (таймер %s)', watch.UNIT))
     watch.ensure_timer()
     # юнит правил портов мог устареть с прошлой версией (порядок старта после Docker): обновляем
-    if restrict.settings()['ports'] or restrict.settings()['closed']:
+    if restrict.wanted():
         restrict.ensure_unit(True)
     say(_('Готово. Защиту сайтов включайте на вкладке «Сайты».'))
 

@@ -47,6 +47,14 @@ def settings():
     return d
 
 
+def wanted(st=None):
+    """Нужна ли таблица: есть закрытые порты или блокировка по странам и ASN."""
+    import cs_geo
+    st = settings() if st is None else st
+    geo = cs_geo.settings()
+    return bool(st['ports'] or st['closed'] or geo['countries'] or geo['asns'])
+
+
 def port_range(p):
     """22 -> (22, 22); '39000-40000' -> (39000, 40000)."""
     if isinstance(p, int):
@@ -189,7 +197,7 @@ def _set(name, typ, items):
     return '    set %s { %s }' % (name, body)
 
 
-def render(ports, v4, v6, closed=(), int4=None, int6=None):
+def render(ports, v4, v6, closed=(), int4=None, int6=None, geo4=(), geo6=()):
     """Скрипт для nft -f: таблица создаётся, очищается и описывается заново одним проходом.
     ports — только белый список (allow4/allow6), closed — только внутренние сети и сам сервер (int4/int6)."""
     int4 = v4 if int4 is None else int4
@@ -200,7 +208,11 @@ def render(ports, v4, v6, closed=(), int4=None, int6=None):
              _set('allow4', 'ipv4_addr', v4), _set('allow6', 'ipv6_addr', v6),
              _set('int4', 'ipv4_addr', int4), _set('int6', 'ipv6_addr', int6),
              _set('ports', 'inet_service', ports), _set('closed', 'inet_service', closed),
+             _set('geo4', 'ipv4_addr', geo4), _set('geo6', 'ipv6_addr', geo6),
              '    chain input {', '        type filter hook input priority -5; policy accept;']
+    # страны и ASN: все порты, кроме белого списка и своих сетей сервера
+    lines.append('        ct state new ip saddr @geo4 ip saddr != @allow4 counter drop')
+    lines.append('        ct state new ip6 saddr @geo6 ip6 saddr != @allow6 counter drop')
     for setname, a4, a6 in (('closed', 'int4', 'int6'), ('ports', 'allow4', 'allow6')):
         for proto in ('tcp', 'udp'):
             # только новые соединения: ответы на исходящие соединения сервера приходят на эфемерные порты,
@@ -211,7 +223,9 @@ def render(ports, v4, v6, closed=(), int4=None, int6=None):
     # Порты Docker идут мимо input: Docker делает DNAT в адрес контейнера, и пакет проходит через forward.
     # Исходный порт остаётся в conntrack (ct original proto-dst). Ответы контейнера приходят с его
     # внутреннего адреса, который в наборах разрешённых, поэтому режутся только чужие входящие.
-    lines += ['    chain forward {', '        type filter hook forward priority -5; policy accept;']
+    lines += ['    chain forward {', '        type filter hook forward priority -5; policy accept;',
+              '        ct state new ct status dnat ip saddr @geo4 ip saddr != @allow4 counter drop',
+              '        ct state new ct status dnat ip6 saddr @geo6 ip6 saddr != @allow6 counter drop']
     for setname, a4, a6 in (('closed', 'int4', 'int6'), ('ports', 'allow4', 'allow6')):
         lines.append('        ct state new meta l4proto { tcp, udp } ct status dnat ct original proto-dst @%s ip saddr != @%s counter drop' % (setname, a4))
         lines.append('        ct state new meta l4proto { tcp, udp } ct status dnat ct original proto-dst @%s ip6 saddr != @%s counter drop' % (setname, a6))
@@ -256,7 +270,9 @@ def apply(ports=None, closed=None):
     st = settings()
     ports = st['ports'] if ports is None else ports
     closed = st['closed'] if closed is None else closed
-    if not ports and not closed:
+    import cs_geo
+    geo4, geo6 = cs_geo.ranges()
+    if not ports and not closed and not geo4 and not geo6:
         remove()
         return
     allow = current_allowlist()
@@ -271,7 +287,7 @@ def apply(ports=None, closed=None):
     state = {'nets': sorted(own), 'degraded': degraded}
     v4, v6 = allow_entries(allow, own)
     int4, int6 = allow_entries([], own)
-    text = render(ports, v4, v6, closed, int4, int6)
+    text = render(ports, v4, v6, closed, int4, int6, geo4, geo6)
     fd, path = tempfile.mkstemp(prefix='csw-nft-', suffix='.nft')
     try:
         with os.fdopen(fd, 'w') as f:
@@ -444,7 +460,18 @@ def main(argv):
     if len(argv) > 1 and argv[1] == 'remove':
         remove()
         return 0
-    print('usage: cs_restrict.py apply|remove')
+    if len(argv) > 1 and argv[1] == 'off':
+        # аварийный выход, если закрыл доступ себе: снимает таблицу и забывает порты, чтобы сторож и
+        # служба загрузки не вернули правила обратно
+        remove()
+        settings = core.load_settings()
+        settings['restrict'] = {'ports': [], 'closed': []}
+        settings['geo'] = {'countries': [], 'asns': []}
+        core.save_settings(settings)
+        ensure_unit(False)
+        print('port rules removed, all ports are back to ufw')
+        return 0
+    print('usage: cs_restrict.py apply|remove|off')
     return 2
 
 

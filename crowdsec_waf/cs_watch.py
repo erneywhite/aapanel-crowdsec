@@ -29,7 +29,8 @@ UNIT = 'crowdsec-waf-watchdog'
 UNIT_DIR = '/etc/systemd/system'
 TG_API = 'https://api.telegram.org/bot%s/sendMessage'
 
-DEFAULTS = {'enabled': True, 'restart': True, 'tg_token': '', 'tg_chat': '',
+WEBHOOK_FORMATS = ('slack', 'discord', 'ntfy', 'json')
+DEFAULTS = {'enabled': True, 'restart': True, 'tg_token': '', 'tg_chat': '', 'webhook': '', 'webhook_format': 'slack',
             'on_down': True, 'on_surge': True, 'surge': 50, 'daily': False, 'daily_hour': 9}
 
 
@@ -62,6 +63,28 @@ def check_chat(chat):
     return bool(re.match(r'^(-?\d{3,20}|@[A-Za-z0-9_]{5,64})$', chat or ''))
 
 
+def check_webhook(url):
+    import re
+    return bool(re.match(r'^https?://[^\s/?#]+[^\s]*$', url or '')) and len(url) <= 500
+
+
+def plain(text):
+    """Текст сообщения без HTML-разметки Telegram: для webhook."""
+    import html
+    import re
+    return html.unescape(re.sub(r'</?(b|code|i)>', '', text))
+
+
+def channels(s):
+    """Куда слать: Telegram и/или webhook. Пусто — уведомления не настроены."""
+    out = []
+    if s.get('tg_token') and s.get('tg_chat'):
+        out.append('telegram')
+    if s.get('webhook'):
+        out.append('webhook')
+    return out
+
+
 def esc(text):
     import html
     return html.escape(str(text), quote=False)
@@ -81,10 +104,43 @@ def block(icon, title, lines=(), items=None, items_title=None):
 
 
 def send(text, s=None):
-    """Отправка в Telegram (HTML-разметка). Возвращает (ok, ошибка)."""
+    """Отправка во все настроенные каналы. Возвращает (ok, ошибка): ok, только если дошло везде."""
     s = s or settings()
-    if not (s.get('tg_token') and s.get('tg_chat')):
-        return False, _('Telegram не настроен')
+    ch = channels(s)
+    if not ch:
+        return False, _('Уведомления не настроены')
+    errors = []
+    for name in ch:
+        okay, error = (send_telegram if name == 'telegram' else send_webhook)(text, s)
+        if not okay:
+            errors.append('%s: %s' % ('Telegram' if name == 'telegram' else 'webhook', error))
+    return not errors, '; '.join(errors)
+
+
+def send_webhook(text, s):
+    """Slack и совместимые (Mattermost, Rocket.Chat), Discord, ntfy или просто JSON."""
+    host = os.uname().nodename if hasattr(os, 'uname') else ''
+    body = plain(text)
+    fmt = s.get('webhook_format') or 'slack'
+    headers = {'User-Agent': 'aapanel-crowdsec'}
+    if fmt == 'ntfy':
+        data = body.encode('utf-8')
+        headers.update({'Title': 'CrowdSec WAF - %s' % host, 'Content-Type': 'text/plain; charset=utf-8'})
+    else:
+        title = 'CrowdSec WAF · %s' % host
+        payload = {'slack': {'text': '*%s*\n\n%s' % (title, body)}, 'discord': {'content': ('**%s**\n\n%s' % (title, body))[:1990]},
+                   'json': {'title': 'CrowdSec WAF', 'host': host, 'text': body}}[fmt]
+        data = json.dumps(payload, ensure_ascii=False).encode('utf-8')
+        headers['Content-Type'] = 'application/json'
+    try:
+        with urllib.request.urlopen(urllib.request.Request(s['webhook'], data=data, headers=headers), timeout=15) as r:
+            return 200 <= r.status < 300, '' if 200 <= r.status < 300 else 'HTTP %d' % r.status
+    except Exception as e:  # адрес недоступен, 4xx/5xx: в ответ окну и в лог сторожа
+        return False, str(e)[:200]
+
+
+def send_telegram(text, s):
+    """Отправка в Telegram (HTML-разметка). Возвращает (ok, ошибка)."""
     host = os.uname().nodename if hasattr(os, 'uname') else ''
     body = urllib.parse.urlencode({'chat_id': s['tg_chat'], 'text': '🛡 <b>CrowdSec WAF</b> · %s\n\n%s' % (esc(host), text),
                                    'parse_mode': 'HTML', 'disable_web_page_preview': 'true'}).encode()
@@ -107,8 +163,13 @@ def _restart(unit):
 def restrict_check():
     """Таблица портов на месте и собрана с актуальными своими сетями и белым списком. True — таблицы нет."""
     import cs_restrict
-    rst = cs_restrict.settings()
-    if not (rst['ports'] or rst['closed']):
+    import cs_geo
+    if cs_geo.stale():
+        cs_geo.spawn_build()  # базы GeoLite обновились или выбор поменялся: собрать подсети заново
+    st = cs_restrict.settings()
+    geo4, geo6 = cs_geo.ranges()
+    # таблица нужна, только когда в ней есть что применять (подсети стран могут ещё собираться)
+    if not (st['ports'] or st['closed'] or geo4 or geo6):
         return False
     missing = not cs_restrict.table_exists()
     try:
@@ -185,8 +246,7 @@ def check(now=None):
             pass
 
     import cs_restrict
-    rst = cs_restrict.settings()
-    if rst['ports'] or rst['closed']:
+    if cs_restrict.wanted():
         missing = restrict_check()
         transition('restrict', missing, block('🔴', _('Правила портов пропали из nftables'), [_('Восстановить не удалось.')]),
                    block('🟢', _('Правила портов снова на месте')))
@@ -226,7 +286,7 @@ def check(now=None):
                 pass
             st['daily_day'] = day
 
-    if msgs and s.get('tg_token') and s.get('tg_chat'):
+    if msgs and channels(s):
         okay, error = send('\n\n'.join(msgs), s)
         st['last_send'] = {'at': now, 'ok': okay, 'error': error}
     st['last_check'] = now

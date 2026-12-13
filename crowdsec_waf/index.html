@@ -619,6 +619,28 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 
   var EN = {
     'Заблокировать IP': 'Block IP',
+    'сохранён ({h}), оставьте пустым, чтобы не менять': 'saved ({h}), leave empty to keep',
+    'убрать': 'remove',
+    'Можно вместо Telegram или вместе с ним. JSON уходит POST-запросом с полями title, host и text.': 'Instead of Telegram or together with it. JSON is sent as a POST request with the title, host and text fields.',
+    'Страны и сети': 'Countries and networks',
+    'Новые соединения из выбранных стран и автономных систем (ASN) режутся на всех портах сервера, сайты тоже не откроются. Белый список и свои сети сервера не блокируются никогда. Страну определяет база GeoLite2, которую CrowdSec обновляет сам.': 'New connections from the selected countries and autonomous systems (ASN) are dropped on all server ports, sites will not open either. The allowlist and the server\'s own networks are never blocked. The country comes from the GeoLite2 database that CrowdSec keeps up to date.',
+    'Нет баз GeoLite2 CrowdSec или модуля maxminddb': 'CrowdSec GeoLite2 databases or the maxminddb module are missing',
+    'собираю подсети…': 'collecting subnets…',
+    'ошибка: {e}': 'error: {e}',
+    'действует: {a} подсетей IPv4, {b} IPv6': 'active: {a} IPv4 subnets, {b} IPv6',
+    'подсети ещё не собраны': 'subnets not collected yet',
+    'двухбуквенные коды ISO через запятую': 'two-letter ISO codes, comma-separated',
+    'номера автономных систем, например хостеров, откуда идут сканеры': 'autonomous system numbers, for example hosting providers scanners come from',
+    'Ваш адрес': 'Your address',
+    'Сайты за Cloudflare и прокси': 'Sites behind Cloudflare and proxies',
+    'Если сайт работает через Cloudflare или свой прокси, nginx видит адрес прокси, и бан достаётся ему. Здесь nginx начинает брать настоящий адрес посетителя из заголовка, но только от перечисленных адресов прокси: подделать его напрямую нельзя.': 'If a site runs behind Cloudflare or your own proxy, nginx sees the proxy address and the ban hits it. Here nginx starts taking the visitor\'s real address from a header, but only from the listed proxy addresses, so it cannot be spoofed directly.',
+    'доверять адресам Cloudflare ({n} подсетей)': 'trust Cloudflare addresses ({n} subnets)',
+    'обновить список': 'update the list',
+    'Свои прокси': 'Own proxies',
+    'В nginx нет модуля realip': 'nginx has no realip module',
+    'Заголовок': 'Header',
+    'У этих сайтов своя настройка в конфиге, она главнее: {s}': 'These sites have their own setting in their config, and it wins: {s}',
+    'Веб-сервер панели {w}, а баунсер у плагина есть только для nginx: запросы к сайтам он не проверяет. CrowdSec находит атаки по логам, firewall-баунсер, службы и открытые порты работают как обычно.': 'The panel web server is {w}, and the plugin has a bouncer for nginx only: it does not check requests to the sites. CrowdSec detects attacks from the logs; the firewall bouncer, services and open ports work as usual.',
     'показывать забаненным страницу блокировки на сайтах': 'show banned visitors the block page on sites',
     'Порты 80 и 443 открыты забаненным: там их встречает страница блокировки.': 'Ports 80 and 443 stay open to banned addresses: the block page meets them there.',
     'Забаненные отрезаны на всех портах: браузер покажет «не удаётся подключиться».': 'Banned addresses are cut off on all ports: the browser shows "cannot connect".',
@@ -895,8 +917,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Критичный порт': 'Critical port',
     'Закрыть': 'Close',
     'Сторож и уведомления': 'Watchdog and notifications',
-    'Раз в 5 минут сторож проверяет CrowdSec, firewall-баунсер и баунсер в nginx. Упавшую службу он перезапускает и пишет в Telegram. О том же состоянии повторно не пишет.':
-      'Every 5 minutes the watchdog checks CrowdSec, the firewall bouncer and the nginx bouncer. It restarts a service that went down and writes to Telegram. It does not repeat itself about the same state.',
+    'Раз в 5 минут сторож проверяет CrowdSec, firewall-баунсер и баунсер в nginx. Упавшую службу он перезапускает и пишет в Telegram или на webhook. О том же состоянии повторно не пишет.':
+      'Every 5 minutes the watchdog checks CrowdSec, the firewall bouncer and the nginx bouncer. It restarts a service that went down and writes to Telegram or a webhook. It does not repeat itself about the same state.',
     'Сторож': 'Watchdog',
     'включён': 'on',
     'последняя проверка: {t}': 'last check: {t}',
@@ -1338,6 +1360,10 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     if (!d.installed || !d.connected) {
       html += '<div class="csw-note">' + esc(t('Плагин ставит CrowdSec из официального репозитория packagecloud.io (ключ сверяется по отпечатку), подключает логи сайтов aaPanel и Lua-баунсер в nginx. Сайты защищаются только после включения на вкладке «Сайты».')) + '</div>';
     }
+    if (d.nginx && !d.nginx.nginx && d.nginx.other) {
+      html += '<div class="csw-note">' + esc(t('Веб-сервер панели {w}, а баунсер у плагина есть только для nginx: запросы к сайтам он не проверяет. CrowdSec находит атаки по логам, firewall-баунсер, службы и открытые порты работают как обычно.',
+        { w: d.nginx.other === 'apache' ? 'Apache' : 'OpenLiteSpeed' })) + '</div>';
+    }
     if (d.nginx && d.nginx.nginx && !d.nginx.lua) {
       html += '<div class="csw-note warn">' + esc(t('В nginx нет модуля Lua, поэтому блокировать запросы плагин не может, CrowdSec только находит атаки. Добавьте модуль через компиляцию nginx в aaPanel, как описано в README плагина.')) + '</div>';
     }
@@ -1515,7 +1541,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 
   function renderNotify() {
     var d = state.notify, n = d.settings, ls = d.last_send;
-    var html = '<div class="csw-note">' + esc(t('Раз в 5 минут сторож проверяет CrowdSec, firewall-баунсер и баунсер в nginx. Упавшую службу он перезапускает и пишет в Telegram. О том же состоянии повторно не пишет.')) + '</div>';
+    var html = '<div class="csw-note">' + esc(t('Раз в 5 минут сторож проверяет CrowdSec, firewall-баунсер и баунсер в nginx. Упавшую службу он перезапускает и пишет в Telegram или на webhook. О том же состоянии повторно не пишет.')) + '</div>';
     html += '<div class="csw-form">' +
       '<span class="k">' + esc(t('Сторож')) + '</span><span>' + sw('csw-nt-on', n.enabled, '', esc(t('включён'))) + ' <span class="csw-muted">' +
         esc(d.last_check ? t('последняя проверка: {t}', { t: ago(d.last_check) }) : t('ещё не запускался')) + (d.timer !== 'active' ? ' · ' + t('таймер: {s}', { s: d.timer || '?' }) : '') + '</span></span>' +
@@ -1525,6 +1551,12 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       '<span class="hint">' + esc(t('Бота создаёт @BotFather в Telegram, он же выдаёт токен. Напишите своему боту любое сообщение, иначе он не сможет вам ответить.')) + '</span>' +
       '<span class="k">Chat id</span><span><input class="csw-input csw-mono" id="csw-nt-chat" style="width:220px" value="' + esc(n.tg_chat) + '" placeholder="123456789"></span>' +
       '<span class="hint">' + esc(t('Ваш числовой id (его покажет, например, @userinfobot), id группы со знаком минус или @имя канала.')) + '</span>' +
+      '<span class="k">Webhook</span><span><input class="csw-input csw-mono" id="csw-nt-hook" type="password" style="width:420px" placeholder="' +
+        esc(n.webhook_host ? t('сохранён ({h}), оставьте пустым, чтобы не менять', { h: n.webhook_host }) : 'https://hooks.slack.com/services/…') + '"> ' +
+        '<select class="csw-input" id="csw-nt-hook-fmt" style="width:auto">' + [['slack', 'Slack / Mattermost'], ['discord', 'Discord'], ['ntfy', 'ntfy'], ['json', 'JSON']].map(function (f) {
+          return '<option value="' + f[0] + '"' + (f[0] === n.webhook_format ? ' selected' : '') + '>' + esc(f[1]) + '</option>'; }).join('') + '</select>' +
+        (n.webhook_host ? ' <label class="csw-muted"><input type="checkbox" id="csw-nt-hook-clear"> ' + esc(t('убрать')) + '</label>' : '') + '</span>' +
+      '<span class="hint">' + esc(t('Можно вместо Telegram или вместе с ним. JSON уходит POST-запросом с полями title, host и text.')) + '</span>' +
       '<span class="k">' + esc(t('Всплеск атак')) + '</span><span>' + sw('csw-nt-surge', n.on_surge, '', esc(t('писать, если за час атак больше'))) +
         ' <input class="csw-input" id="csw-nt-surge-n" type="number" min="5" max="100000" style="width:90px" value="' + esc(n.surge) + '"></span>' +
       '<span class="k">' + esc(t('Сводка за сутки')) + '</span><span>' + sw('csw-nt-daily', n.daily, '', esc(t('присылать каждый день в'))) +
@@ -1913,6 +1945,72 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     $('#csw-decisions').html(html + '</tbody></table></div>');
   }
 
+  // ---------------------------------------------------------------- настоящий IP за CDN
+  function loadRealIp() {
+    return api('real_ip_get', {}, true).then(function (res) { state.realip = res.data; renderRealIp(); }, function () {});
+  }
+
+  function renderRealIp() {
+    var r = state.realip;
+    if (!r.supported) { $('#csw-realip').html('<div class="csw-muted">' + esc(t('В nginx нет модуля realip')) + '</div>'); return; }
+    var html = '<div class="csw-form">' +
+      '<span class="k">Cloudflare</span><span>' + sw('csw-ri-cf', r.cloudflare, '', esc(t('доверять адресам Cloudflare ({n} подсетей)', { n: r.cf_count }))) +
+      ' <button class="csw-btn sm" data-act="ri-refresh">' + esc(t('обновить список')) + '</button></span>' +
+      '<span class="k">' + esc(t('Свои прокси')) + '</span><span><textarea class="csw-input" id="csw-ri-proxies" rows="3" style="width:100%;max-width:420px" placeholder="10.0.0.5&#10;192.0.2.0/24">' +
+        esc((r.proxies || []).join('\n')) + '</textarea></span>' +
+      '<span class="k">' + esc(t('Заголовок')) + '</span><span><select class="csw-input" id="csw-ri-header" style="width:auto">' +
+        r.headers.map(function (h) { return '<option' + (h === r.header ? ' selected' : '') + '>' + esc(h) + '</option>'; }).join('') + '</select></span>' +
+      '<span></span><span><button class="csw-btn main" data-act="ri-save">' + esc(t('Сохранить')) + '</button></span></div>';
+    if (r.own_sites && r.own_sites.length) {
+      html += '<div class="csw-muted" style="margin-top:8px">' + esc(t('У этих сайтов своя настройка в конфиге, она главнее: {s}', { s: r.own_sites.join(', ') })) + '</div>';
+    }
+    $('#csw-realip').html(html);
+  }
+
+  function saveRealIp(refresh) {
+    var data = { cloudflare: $('#csw-ri-cf').prop('checked'), header: $('#csw-ri-header').val(),
+                 proxies: $('#csw-ri-proxies').val().split(/[\s,]+/).filter(Boolean) };
+    return busy(api('real_ip_set', { real_ip: JSON.stringify(data), refresh: refresh ? 1 : 0 })).then(done).then(loadRealIp, function () {});
+  }
+
+  // ---------------------------------------------------------------- страны и ASN
+  function countryName(c) {
+    // язык окна выбирается после загрузки, поэтому названия стран берём в момент вывода
+    try { return new Intl.DisplayNames([LANG === 'ru' ? 'ru' : 'en'], { type: 'region' }).of(c) || c; } catch (e) { return c; }
+  }
+
+  function loadGeo() {
+    clearTimeout(state.geoTimer);
+    return api('geo_get', {}, true).then(function (res) {
+      state.geo = res.data; renderGeo();
+      // пока подсети собираются, перепроверяем раз в 5 секунд
+      if (res.data.running && $('#csw-geo').length) state.geoTimer = setTimeout(loadGeo, 5000);
+    }, function () {});
+  }
+
+  function renderGeo() {
+    var g = state.geo, html;
+    if (!g.available) { $('#csw-geo').html('<div class="csw-muted">' + esc(t('Нет баз GeoLite2 CrowdSec или модуля maxminddb')) + '</div>'); return; }
+    var on = g.countries.length + g.asns.length;
+    var st = g.running ? tag(null, t('собираю подсети…')) : g.error ? tag(false, t('ошибка: {e}', { e: g.error })) :
+      !on ? tag(null, t('выключено')) : g.ready ? tag(true, t('действует: {a} подсетей IPv4, {b} IPv6', { a: fmtNum(g.v4), b: fmtNum(g.v6) })) : tag(false, t('подсети ещё не собраны'));
+    html = '<div class="csw-form">' +
+      '<span class="k">' + esc(t('Страны')) + '</span><span><input class="csw-input" id="csw-geo-c" style="width:100%;max-width:420px" placeholder="CN, KP" value="' + esc(g.countries.join(', ')) + '">' +
+        '<div class="csw-muted sm" style="margin-top:4px">' + esc(g.countries.map(function (c) { return c + ' · ' + countryName(c); }).join(', ') || t('двухбуквенные коды ISO через запятую')) + '</div></span>' +
+      '<span class="k">ASN</span><span><input class="csw-input" id="csw-geo-a" style="width:100%;max-width:420px" placeholder="AS14061, 16276" value="' + esc(g.asns.map(function (a) { return 'AS' + a; }).join(', ')) + '">' +
+        '<div class="csw-muted sm" style="margin-top:4px">' + esc(g.asns.map(function (a) { return 'AS' + a + (g.orgs[a] ? ' · ' + g.orgs[a] : ''); }).join(', ') || t('номера автономных систем, например хостеров, откуда идут сканеры')) + '</div></span>' +
+      '<span class="k">' + esc(t('Состояние')) + '</span><span>' + st + '</span>' +
+      (g.me && g.me.country ? '<span class="k">' + esc(t('Ваш адрес')) + '</span><span class="csw-muted">' + esc(g.my_ip + ' · ' + g.me.country + ' · ' + countryName(g.me.country) + ' · AS' + g.me.asn + (g.me.org ? ' ' + g.me.org : '')) + '</span>' : '') +
+      '<span></span><span><button class="csw-btn main" data-act="geo-save"' + (g.running ? ' disabled' : '') + '>' + esc(t('Сохранить')) + '</button></span></div>';
+    $('#csw-geo').html(html);
+  }
+
+  function saveGeo() {
+    var split = function (v) { return v.split(/[\s,;]+/).filter(Boolean); };
+    var data = { countries: split($('#csw-geo-c').val()), asns: split($('#csw-geo-a').val()) };
+    return busy(api('geo_set', { geo: JSON.stringify(data) })).then(done).then(loadGeo, function () {});
+  }
+
   // Ручной бан во всплывающем окне: в панели остаётся одна строка с поиском
   function banForm(ip) {
     var html = '<div class="csw csw-dlg csw-pop-form" style="min-height:0"><div class="csw-form">' +
@@ -2182,6 +2280,12 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     html += '<h4 style="margin:24px 0 10px">' + esc(t('Ловушка для сканеров')) + '</h4>';
     html += '<div class="csw-note">' + esc(t('Бан с первого же запроса к .env, .git, ключам SSH и AWS, дампам SQL и копиям wp-config, без капчи. Живой посетитель туда не ходит. Работает по логам, поэтому ловит и запросы, на которые aaPanel сам отвечает 404 раньше баунсера.')) + '</div>';
     html += '<div style="margin-bottom:8px">' + sw('csw-trap', R.trap, '', esc(t('банить за поиск секретных файлов'))) + '</div>';
+    html += '<h4 style="margin:24px 0 10px">' + esc(t('Сайты за Cloudflare и прокси')) + '</h4>';
+    html += '<div class="csw-note">' + esc(t('Если сайт работает через Cloudflare или свой прокси, nginx видит адрес прокси, и бан достаётся ему. Здесь nginx начинает брать настоящий адрес посетителя из заголовка, но только от перечисленных адресов прокси: подделать его напрямую нельзя.')) + '</div>';
+    html += '<div id="csw-realip"><div class="csw-empty">' + esc(t('Загрузка…')) + '</div></div>';
+    html += '<h4 style="margin:24px 0 10px">' + esc(t('Страны и сети')) + '</h4>';
+    html += '<div class="csw-note">' + esc(t('Новые соединения из выбранных стран и автономных систем (ASN) режутся на всех портах сервера, сайты тоже не откроются. Белый список и свои сети сервера не блокируются никогда. Страну определяет база GeoLite2, которую CrowdSec обновляет сам.')) + '</div>';
+    html += '<div id="csw-geo"><div class="csw-empty">' + esc(t('Загрузка…')) + '</div></div>';
     html += '<h4 style="margin:24px 0 10px">' + esc(t('Капча вместо бана')) + '</h4>';
     html += '<div class="csw-note">' + esc(t('Атакующим по HTTP показывается капча, а не 403: живой человек, случайно попавший под правило, пройдёт. Кто не решает капчу и попадается больше трёх раз за сутки, получает обычный бан. Атаки на SSH и блокировки AppSec остаются банами.')) + '</div>';
     html += '<div class="csw-form">' +
@@ -2196,6 +2300,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       '<span class="hint">' + esc(t('Ключи выдаёт сам сервис капчи: в Cloudflare это раздел Turnstile, бесплатно.')) + '</span>' +
       '<span></span><span><button class="csw-btn main" data-act="captcha-save"' + (R.connected ? '' : ' disabled') + '>' + esc(t('Сохранить')) + '</button></span></div>';
     $('#csw-policy').html(html);
+    loadRealIp();
+    loadGeo();
   }
 
   function collectSteps() {
@@ -2976,6 +3082,9 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
         break;
       case 'capi': checkCapi(true); break;
       case 'ban-form': banForm($(this).attr('data-ip') || ''); break;
+      case 'ri-save': saveRealIp(false); break;
+      case 'geo-save': saveGeo(); break;
+      case 'ri-refresh': saveRealIp(true); break;
       case 'decisions-reload': loadStatus(); loadDecisions(); break;
       case 'unban':
         layer.confirm(t('Разблокировать {ip}?', { ip: esc($b.data('ip')) }), { title: t('Разблокировать'), btn: [t('Разблокировать'), t('Отмена')], closeBtn: 2 }, function (idx) {
@@ -3022,10 +3131,12 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       case 'nt-save':
         var nt = { enabled: $('#csw-nt-on').prop('checked'), restart: $('#csw-nt-restart').prop('checked'), tg_token: $('#csw-nt-token').val().trim(),
                    tg_chat: $('#csw-nt-chat').val().trim(), on_surge: $('#csw-nt-surge').prop('checked'), surge: $('#csw-nt-surge-n').val(),
-                   daily: $('#csw-nt-daily').prop('checked'), daily_hour: $('#csw-nt-hour').val() };
+                   daily: $('#csw-nt-daily').prop('checked'), daily_hour: $('#csw-nt-hour').val(),
+                   webhook: $('#csw-nt-hook').val().trim(), webhook_format: $('#csw-nt-hook-fmt').val(), webhook_clear: $('#csw-nt-hook-clear').prop('checked') };
         busy(api('notify_set', { notify: JSON.stringify(nt) })).then(done).then(loadNotify, function () {});
         break;
-      case 'nt-test': busy(api('notify_test', { tg_token: $('#csw-nt-token').val().trim(), tg_chat: $('#csw-nt-chat').val().trim() })).then(done, function () {}); break;
+      case 'nt-test': busy(api('notify_test', { tg_token: $('#csw-nt-token').val().trim(), tg_chat: $('#csw-nt-chat').val().trim(),
+                                                webhook: $('#csw-nt-hook').val().trim(), webhook_format: $('#csw-nt-hook-fmt').val() })).then(done, function () {}); break;
       case 'fw-install':
         var fwFwd = $('#csw-fw-forward').prop('checked');
         layer.confirm(t('Поставить firewall-баунсер? Баны CrowdSec начнут действовать на весь сервер. Ваш текущий IP ({ip}) будет добавлен в белый список, чтобы вас не закрыло.', { ip: esc((state.fw && state.fw.my_ip) || '?') }),

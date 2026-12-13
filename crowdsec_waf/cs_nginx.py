@@ -51,7 +51,10 @@ def nginx_installed():
 def lua_status():
     """Есть ли в nginx модуль Lua: вшит (--add-module) или подключён load_module."""
     if not nginx_installed():
-        return {'nginx': False, 'lua': False, 'version': ''}
+        # Apache и OpenLiteSpeed aaPanel: баунсера для них у плагина нет, окно скажет это прямо
+        other = 'apache' if os.path.exists('/www/server/apache/bin/httpd') else \
+            'openlitespeed' if os.path.exists('/usr/local/lsws/bin/lswsctrl') else ''
+        return {'nginx': False, 'lua': False, 'version': '', 'other': other}
     __, out, err = core.run([NGINX_BIN, '-V'], timeout=15)
     text = out + err
     m = re.search(r'nginx/(\S+)', text)
@@ -83,7 +86,73 @@ def cjson_dirs():
             if os.path.exists(os.path.join(d, 'cjson.so'))]
 
 
-def render_http_conf(captcha=False, cpath=None):
+# Адреса Cloudflare (https://www.cloudflare.com/ips/). Их можно обновить из окна, свежий список ляжет в настройки.
+CF_RANGES = ['173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18', '108.162.192.0/18',
+             '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
+             '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22', '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32',
+             '2405:b500::/32', '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32']
+REAL_IP_HEADERS = ('CF-Connecting-IP', 'X-Forwarded-For', 'X-Real-IP', 'True-Client-IP')
+
+
+def real_ip_settings(settings=None):
+    d = {'cloudflare': False, 'proxies': [], 'header': 'CF-Connecting-IP', 'cf_ranges': []}
+    d.update((core.load_settings() if settings is None else settings).get('real_ip') or {})
+    return d
+
+
+def check_real_ip(data):
+    """Свои прокси: адреса и подсети, не больше 50; заголовок из списка."""
+    import ipaddress
+    proxies = []
+    for v in data.get('proxies') or []:
+        v = str(v).strip()
+        if not v:
+            continue
+        try:
+            net = ipaddress.ip_network(v, strict=False)
+        except ValueError:
+            raise NginxError(_('Неверный адрес прокси: %s', v))
+        if net.prefixlen == 0:
+            raise NginxError(_('Неверный адрес прокси: %s', v))
+        proxies.append(str(net))
+    header = data.get('header') or 'CF-Connecting-IP'
+    if header not in REAL_IP_HEADERS:
+        raise NginxError(_('Неизвестный заголовок: %s', header))
+    return {'cloudflare': bool(data.get('cloudflare')), 'proxies': proxies[:50], 'header': header}
+
+
+def realip_lines(cfg):
+    """Строки realip для уровня http. Сайт со своими set_real_ip_from перекрывает их своими."""
+    sources = (list(cfg.get('cf_ranges') or CF_RANGES) if cfg.get('cloudflare') else []) + list(cfg.get('proxies') or [])
+    if not sources:
+        return ''
+    header = cfg.get('header') or 'CF-Connecting-IP'
+    if not cfg.get('cloudflare') and header == 'CF-Connecting-IP':
+        header = 'X-Forwarded-For'
+    lines = ['# настоящий адрес посетителя за CDN и прокси: его видят баунсер и логи, а значит и CrowdSec']
+    lines += ['set_real_ip_from %s;' % s for s in sources]
+    lines += ['real_ip_header %s;' % header, 'real_ip_recursive on;']
+    return '\n'.join(lines)
+
+
+def sites_with_own_realip():
+    """Сайты, где realip настроен в собственном конфиге: там действует их настройка, а не плагина."""
+    out = []
+    for path in sorted(glob.glob(os.path.join(VHOST_DIR, '*.conf'))):
+        text = core.read(path)
+        if re.search(r'^\s*set_real_ip_from\s', text, re.M):
+            info = parse_vhost(text)
+            if info:
+                out.append(info['site'])
+    return out
+
+
+def realip_supported():
+    __, out, err = core.run([NGINX_BIN, '-V'], timeout=15)
+    return 'http_realip_module' in (out + err)
+
+
+def render_http_conf(captcha=False, cpath=None, real_ip=None):
     # Ошибка в init_by_lua не должна валить nginx: при сбое пишем в error.log и оставляем
     # сайты без проверки. Иначе одна проблема с ключом LAPI положила бы все сайты сервера.
     # Общий error_log в nginx aaPanel стоит на уровне crit, ошибки init туда не попадут:
@@ -93,6 +162,7 @@ lua_shared_dict crowdsec_cache 50m;
 lua_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
 lua_ssl_verify_depth 5;
 %(resolver)s
+%(realip)s
 init_by_lua_block {
     local function report(text)
         local f = io.open("%(state)s", "w")
@@ -133,7 +203,8 @@ init_worker_by_lua_block {
 }
 ''' % {'mark': MARK, 'lua': LUA_HOME, 'conf': BOUNCER_CONF, 'state': INIT_STATE,
        'resolver': resolver_line() if captcha else '',
-       'cpath': ''.join(d + '/?.so;' for d in (cjson_dirs() if cpath is None else cpath))}
+       'cpath': ''.join(d + '/?.so;' for d in (cjson_dirs() if cpath is None else cpath)),
+       'realip': realip_lines(real_ip_settings() if real_ip is None else real_ip)}
 
 
 def init_state():

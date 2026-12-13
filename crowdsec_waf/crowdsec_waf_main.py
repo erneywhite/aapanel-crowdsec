@@ -22,6 +22,7 @@ import cs_firewall as firewall  # noqa: E402
 import cs_watch as watch  # noqa: E402
 import cs_restrict as restrict  # noqa: E402
 import cs_services as services  # noqa: E402
+import cs_geo as geo  # noqa: E402
 from cs_i18n import _  # noqa: E402
 
 # Процесс панели живёт долго и держит модули в памяти: без reload новая версия плагина
@@ -35,6 +36,7 @@ dash = importlib.reload(dash)
 firewall = importlib.reload(firewall)
 watch = importlib.reload(watch)
 restrict = importlib.reload(restrict)
+geo = importlib.reload(geo)
 services = importlib.reload(services)
 
 
@@ -241,6 +243,56 @@ class crowdsec_waf_main:
         return ok({'id': core.start_job('firewall', 'firewall')})
 
     @guarded
+    def real_ip_get(self, get):
+        cfg = nginx.real_ip_settings()
+        return ok({'cloudflare': cfg['cloudflare'], 'proxies': cfg['proxies'], 'header': cfg['header'],
+                   'cf_count': len(cfg.get('cf_ranges') or nginx.CF_RANGES), 'own_sites': nginx.sites_with_own_realip(),
+                   'supported': nginx.realip_supported(), 'headers': list(nginx.REAL_IP_HEADERS)})
+
+    @guarded
+    def real_ip_set(self, get):
+        """Настоящий IP за Cloudflare и своими прокси: realip на уровне http плагина."""
+        if not os.path.exists(nginx.HTTP_CONF):
+            return err(_('Сначала подключите CrowdSec к nginx (вкладка «Статус»)'))
+        if not nginx.realip_supported():
+            return err(_('В nginx нет модуля realip'))
+        data = self._json_arg(get, 'real_ip')
+        cfg = nginx.check_real_ip(data)
+        settings = core.load_settings()
+        old = nginx.real_ip_settings(settings)
+        cfg['cf_ranges'] = old.get('cf_ranges') or []
+        if arg_bool(get, 'refresh'):
+            cfg['cf_ranges'] = self._cloudflare_ranges()
+        settings['real_ip'] = cfg
+        nginx.apply({nginx.HTTP_CONF: nginx.render_http_conf(rules.captcha_settings(settings)['enabled'], real_ip=cfg)})
+        core.save_settings(settings)
+        on = cfg['cloudflare'] or cfg['proxies']
+        return ok(msg=_('Настоящий IP берётся из заголовка %s', cfg['header'] if cfg['cloudflare'] or cfg['header'] != 'CF-Connecting-IP' else 'X-Forwarded-For') if on
+                  else _('Настоящий IP за прокси не определяется'))
+
+    def _cloudflare_ranges(self):
+        """Свежий список адресов Cloudflare с их сайта. Каждая строка проверяется как подсеть."""
+        import ipaddress
+        import urllib.request
+        out = []
+        for url in ('https://www.cloudflare.com/ips-v4', 'https://www.cloudflare.com/ips-v6'):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'aapanel-crowdsec'}), timeout=15) as r:
+                    text = r.read(65536).decode('ascii', 'replace')
+            except Exception as e:
+                raise core.CsError(_('Не удалось получить список адресов Cloudflare: %s', str(e)[:200]))
+            for line in text.split():
+                try:
+                    net = ipaddress.ip_network(line.strip(), strict=False)
+                except ValueError:
+                    continue
+                if net.prefixlen >= 8:
+                    out.append(str(net))
+        if len(out) < 10:
+            raise core.CsError(_('Список адресов Cloudflare подозрительно короткий, оставляю прежний'))
+        return out
+
+    @guarded
     def firewall_web_page(self, get):
         """Забаненным на сайтах показывать страницу бана: firewall пропускает 80 и 443 к nginx."""
         if not firewall.installed() or core.service_state(firewall.SERVICE) != 'active':
@@ -332,13 +384,50 @@ class crowdsec_waf_main:
         settings = core.load_settings()
         settings['restrict'] = {'ports': ports, 'closed': closed}
         core.save_settings(settings)
-        restrict.ensure_unit(bool(ports or closed))
+        restrict.ensure_unit(restrict.wanted())
         msg = {'open': _('Порт %s открыт для всех'), 'allow': _('Порт %s только для белого списка'), 'closed': _('Порт %s закрыт')}[state]
         return ok(msg=msg % port)
 
+    @guarded
+    def geo_get(self, get):
+        cfg = geo.settings()
+        data = geo.cached(cfg) or {}
+        st = geo.status()
+        mine = client_ip()
+        me = geo.lookup(mine) if mine and geo.available() else {}
+        return ok({'countries': cfg['countries'], 'asns': cfg['asns'], 'available': geo.available(),
+                   'ready': bool(data) or not (cfg['countries'] or cfg['asns']), 'running': bool(st.get('running')),
+                   'error': st.get('error', ''), 'v4': len(data.get('v4', [])), 'v6': len(data.get('v6', [])),
+                   'orgs': data.get('orgs', {}), 'me': me, 'my_ip': mine})
+
+    @guarded
+    def geo_set(self, get):
+        """Страны и ASN, чей трафик режется на всех портах. Подсети собираются в фоне."""
+        if not geo.available():
+            return err(_('Нет баз GeoLite2 CrowdSec или модуля maxminddb'))
+        cfg = geo.check(self._json_arg(get, 'geo'))
+        mine = client_ip()
+        if mine and (cfg['countries'] or cfg['asns']) and not restrict.covered(mine, self._allow_values()):
+            me = geo.lookup(mine)
+            if me['country'] in cfg['countries'] or me['asn'] in cfg['asns']:
+                return err(_('Ваш текущий адрес %s (%s, AS%s) попадает под блокировку, вы потеряете доступ. Сначала добавьте его в белый список.',
+                             mine, me['country'] or '?', me['asn'] or '?'))
+        settings = core.load_settings()
+        settings['geo'] = cfg
+        core.save_settings(settings)
+        if cfg['countries'] or cfg['asns']:
+            if geo.cached(cfg) is None:
+                geo.spawn_build()
+            else:
+                restrict.apply()
+        else:
+            restrict.apply()
+        restrict.ensure_unit(restrict.wanted())
+        return ok(msg=_('Подсети собираются в фоне, около минуты') if geo.status().get('running') else _('Сохранено'))
+
     def _restrict_refresh(self):
         """Белый список изменился: пересобираем правила служебных портов, если они есть."""
-        if restrict.settings()['ports']:
+        if restrict.wanted():
             restrict.apply()
 
     # ------------------------------------------------------------ службы
@@ -436,6 +525,9 @@ class crowdsec_waf_main:
     def notify_get(self, get):
         s = dict(watch.settings())
         s['has_token'] = bool(s.pop('tg_token', ''))
+        hook = s.pop('webhook', '')
+        # сам адрес webhook — секрет (в нём ключ доступа), показываем только хост
+        s['webhook_host'] = hook.split('/')[2] if hook.count('/') >= 2 else ''
         st = watch.load_state()
         __, timer, __ = core.run(['systemctl', 'is-active', watch.UNIT + '.timer'], 10)
         return ok({'settings': s, 'last_check': st.get('last_check'), 'last_send': st.get('last_send'), 'timer': timer.strip()})
@@ -451,6 +543,12 @@ class crowdsec_waf_main:
             return err(_('Неверный токен бота: он выглядит как 123456789:AA…'))
         if chat and not watch.check_chat(chat):
             return err(_('Неверный chat id: число (у групп с минусом) или @имя канала'))
+        webhook = (data.get('webhook') or '').strip() or ('' if data.get('webhook_clear') else cur.get('webhook', ''))
+        if webhook and not watch.check_webhook(webhook):
+            return err(_('Адрес webhook должен начинаться с https:// или http://'))
+        fmt = data.get('webhook_format') or 'slack'
+        if fmt not in watch.WEBHOOK_FORMATS:
+            return err(_('Неверные данные'))
         try:
             surge = int(data.get('surge', 50))
             hour = int(data.get('daily_hour', 9))
@@ -459,7 +557,7 @@ class crowdsec_waf_main:
         if not 5 <= surge <= 100000 or not 0 <= hour <= 23:
             return err(_('Порог всплеска от 5, час сводки от 0 до 23'))
         settings['notify'] = {'enabled': bool(data.get('enabled')), 'restart': bool(data.get('restart')),
-                              'tg_token': token, 'tg_chat': chat, 'on_down': True, 'on_surge': bool(data.get('on_surge')),
+                              'tg_token': token, 'tg_chat': chat, 'webhook': webhook, 'webhook_format': fmt, 'on_down': True, 'on_surge': bool(data.get('on_surge')),
                               'surge': surge, 'daily': bool(data.get('daily')), 'daily_hour': hour}
         core.save_settings(settings)
         watch.ensure_timer()
@@ -479,8 +577,15 @@ class crowdsec_waf_main:
             if not watch.check_chat(chat):
                 return err(_('Неверный chat id: число (у групп с минусом) или @имя канала'))
             s['tg_chat'] = chat
+        hook = (arg(get, 'webhook', '') or '').strip()
+        if hook:
+            if not watch.check_webhook(hook):
+                return err(_('Адрес webhook должен начинаться с https:// или http://'))
+            s['webhook'] = hook
+        if arg(get, 'webhook_format', '') in watch.WEBHOOK_FORMATS:
+            s['webhook_format'] = arg(get, 'webhook_format', '')
         okay, error = watch.send(watch.block('✅', _('Проверка связи'), [_('Уведомления CrowdSec WAF работают.')]), s)
-        return ok(msg=_('Сообщение отправлено')) if okay else err(_('Telegram не принял сообщение: %s', error))
+        return ok(msg=_('Сообщение отправлено')) if okay else err(_('Сообщение не доставлено: %s', error))
 
     # ------------------------------------------------------------ сводка и опрос
 

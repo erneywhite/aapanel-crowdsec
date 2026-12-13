@@ -91,7 +91,7 @@ def tail(path, max_bytes=64 * 1024, lines=300):
 
 # ---------------------------------------------------------------- настройки
 
-SECRET_KEYS = {'tg_token', 'secret_key', 'api_key', 'password'}
+SECRET_KEYS = {'tg_token', 'webhook', 'secret_key', 'api_key', 'password'}
 
 
 def public_settings(settings=None):

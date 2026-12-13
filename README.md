@@ -21,6 +21,7 @@ A free WAF plugin for [aaPanel](https://www.aapanel.com/) built on [CrowdSec](ht
 - **Captcha instead of a ban**, off by default: HTTP attackers get Cloudflare Turnstile, hCaptcha or reCAPTCHA instead of a 403, and a regular ban after more than three captchas a day.
 - **Block page**, optional: by default the firewall bouncer cuts a banned address on every port and the browser says it cannot connect. With the switch on, ports 80 and 443 stay open to banned addresses and the nginx bouncer answers 403 with a short page: the visitor's IP, the site, the request and the time. The page is in English, or in Russian when the browser is Russian, and has no buttons.
 - **Strict Content-Security-Policy is fine**: the block and captcha pages load their styles and scripts as files from the same domain. If a protected site has a CSP line in its config, the plugin adds a `$csw_captcha_src` variable to its `script-src` and `frame-src`: it is empty on normal pages and holds the captcha provider only on the captcha page.
+- **Sites behind Cloudflare or a proxy**: nginx can take the visitor's real address from `CF-Connecting-IP`, `X-Forwarded-For` or another header, but only from Cloudflare networks (the list is built in and can be refreshed from cloudflare.com) or proxy addresses you list. Then the bouncer, the logs and CrowdSec see the visitor, not the proxy. Sites with their own `set_real_ip_from` keep their setting.
 - **Observe mode** for any log scenario or AppSec rule, and **exclusions** against false positives by site, path prefix and User-Agent.
 - **Export and import** of all rule settings (durations, captcha without its secret, exclusions, rule modes, custom rules, observed scenarios, allowlist) as one JSON file.
 
@@ -32,7 +33,8 @@ A free WAF plugin for [aaPanel](https://www.aapanel.com/) built on [CrowdSec](ht
 - **Ban conditions per service**: N failed logins in M minutes, ban for T. For SSH, FTP, mail, MySQL and PostgreSQL this is a CrowdSec scenario plus a profile that also gives T to the hub scenarios of the service; for the panel the watchdog enforces it every 5 minutes.
 - **fail2ban**: the SSH tab shows the sshd jail and can turn it off once CrowdSec covers SSH.
 - **Open ports**: listening sockets, ufw rules with nothing behind them, Docker published ports and their containers, bind addresses, in one table. Each port can be open to everyone, limited to the allowlist, or closed (only the server's own networks: loopback, Docker, VPN interfaces and its own addresses), with an nftables table of the plugin's own that drops new connections before ufw and is restored at boot. Replies to the server's own outgoing connections are never touched. If CrowdSec is not up yet after a reboot, the rules use the last allowlist read successfully; without one, SSH and the panel port are left open rather than closed to you. Docker ports are closed on the forward hook by the original port kept in conntrack. SSH and the panel port can only be limited to the allowlist, and only while your current address is in it.
-- **Watchdog and Telegram notifications**: every 5 minutes a timer checks CrowdSec, the firewall bouncer, the nginx bouncer and the port rules, restarts what went down and writes to your Telegram bot once per state change. Optional alerts on attack surges and a daily digest, laid out with a title, one figure per line and a list of the most frequent scenarios.
+- **Countries and networks**: new connections from chosen countries (ISO codes) and autonomous systems (ASN) are dropped on every port, in the same nftables table of the plugin. Subnets come from the GeoLite2 databases CrowdSec already keeps up to date; building them takes about a minute in the background and repeats when the databases update. The allowlist and the server's own networks are never blocked, and the plugin refuses a block that would cover your current address.
+- **Watchdog and notifications**: every 5 minutes a timer checks CrowdSec, the firewall bouncer, the nginx bouncer and the port rules, restarts what went down and writes once per state change to your Telegram bot and/or a webhook (Slack and Mattermost, Discord, ntfy or plain JSON). Optional alerts on attack surges and a daily digest, laid out with a title, one figure per line and a list of the most frequent scenarios.
 - **Log sources are deduplicated**: a file that repeats another one (`/var/log/messages`, `mail.log` when syslog already has mail) and paths an aaPanel server never has (`/var/log/secure`, `/var/log/nginx`) are dropped from acquisition, so every failed login is counted once and CrowdSec does not warn on every start.
 
 ### Window
@@ -77,6 +79,8 @@ Sites are not protected until you turn them on. The plugin adds the server's own
 
   Without Lua the plugin still installs CrowdSec and shows attacks, but it cannot block requests. To add Lua, recompile nginx in aaPanel (App Store → Nginx → Compile) with a custom module that adds `ngx_devel_kit` and `lua-nginx-module`. One known trap: aaPanel's `nginx.sh` decides the CPU is ARM if `uname -a` contains "arm", so a host name like `farm.example.com` silently drops Lua from the build.
 
+  On Apache or OpenLiteSpeed the plugin has no bouncer and says so on the Status tab: CrowdSec still reads the logs, and the firewall bouncer, services and ports work.
+
   The bouncer also needs the `cjson` Lua module. Some aaPanel builds of nginx do not have it; then the plugin installs the `lua-cjson` package from the distribution repository and adds its path to the bouncer.
 
 ## Install
@@ -97,14 +101,14 @@ The window follows the panel language (Russian or English) and theme.
 | `/etc/crowdsec/bouncers/aapanel-nginx.conf` | bouncer settings and its LAPI key (mode 600) |
 | `/usr/local/lib/aapanel-crowdsec/` | Lua libraries and the ban page, readable by nginx workers |
 | package `lua-cjson` | only if nginx has no `cjson` module of its own |
-| `/www/server/panel/vhost/nginx/0.crowdsec_waf.conf` | http level: shared dict, `init_by_lua`, `init_worker_by_lua` |
+| `/www/server/panel/vhost/nginx/0.crowdsec_waf.conf` | http level: shared dict, `init_by_lua`, `init_worker_by_lua`; `set_real_ip_from` if you turn on the real IP behind a proxy |
 | `/www/server/panel/vhost/nginx/extension/<site>/crowdsec_waf.conf` | `access_by_lua` for a protected site and the `$csw_captcha_src` variable |
 | `/www/server/panel/vhost/nginx/<site>.conf` | only if the site has a `Content-Security-Policy` line: `$csw_captcha_src` is added to its `script-src` and `frame-src`, and removed when protection is turned off |
 | `/etc/crowdsec/profiles.yaml` | ban durations and captcha. The file is replaced as a whole, so your own profiles (for example notifications) stop working while the plugin manages it; the original is saved to the plugin data folder and restored on uninstall |
 | `/etc/crowdsec/parsers/s02-enrich/aapanel-exclusions.yaml`, `/etc/crowdsec/appsec-configs/aapanel-waf.yaml` | exclusions and AppSec rule modes (only while there is something to put there) |
 | `/etc/systemd/system/crowdsec-waf-traffic.{service,timer}` | traffic collector |
 | `/etc/systemd/system/crowdsec-waf-watchdog.{service,timer}` | watchdog and notifications |
-| `/etc/systemd/system/crowdsec-waf-restrict.service`, nftables table `inet csw_restrict` | port access rules (only if you limit or close a port) |
+| `/etc/systemd/system/crowdsec-waf-restrict.service`, nftables table `inet csw_restrict` | port access rules and blocks by country and ASN (only if you set them) |
 | `/etc/logrotate.d/aapanel-messages` | weekly rotation of `/var/log/messages`, only if rsyslog writes it and nothing rotated it; stays after removal |
 | `/etc/crowdsec/scenarios/aapanel-svc-*.yaml` | ban conditions of services (only if you set one) |
 | `/etc/crowdsec/scenarios/aapanel-trap.yaml` | scanner trap (while it is on) |
@@ -118,6 +122,24 @@ The window follows the panel language (Russian or English) and theme.
 | `/www/server/panel/data/crowdsec_waf/` | plugin settings, job logs, traffic database, nginx config backups |
 
 Nothing is written under `/www/server/nginx`, so rebuilding nginx from the panel does not wipe the integration. The only edit to a site's own config is the CSP variable above. Every nginx change goes through `nginx -t` and every CrowdSec change through `crowdsec -t`; a failed test rolls the change back. If the bouncer fails to load (a missing library, a bad key), nginx keeps serving sites without checks and the Status tab shows the error.
+
+## If you locked yourself out
+
+Use the console of your hosting provider (VNC or serial), since SSH may be closed. Each command undoes one thing:
+
+```
+# port rules and country blocks: all ports go back to ufw, the rules do not come back
+/www/server/panel/pyenv/bin/python3 /www/server/panel/plugin/crowdsec_waf/cs_restrict.py off
+
+# a ban on your address (add yourself to the allowlist so it does not repeat)
+cscli decisions delete --ip 203.0.113.5
+cscli allowlists add aapanel 203.0.113.5 -d "my address"
+
+# the firewall bouncer: stops cutting banned addresses on all ports
+systemctl disable --now crowdsec-firewall-bouncer
+```
+
+Replace `203.0.113.5` with your address. Sites keep the nginx bouncer; to take it out of nginx too, use "Disconnect from nginx" on the Status tab or remove `/www/server/panel/vhost/nginx/0.crowdsec_waf.conf` and reload nginx.
 
 ## Uninstall
 
