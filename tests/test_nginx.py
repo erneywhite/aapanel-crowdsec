@@ -260,3 +260,24 @@ class FirewallWebPage(unittest.TestCase):
         d = fw.render_dropin('/py')
         self.assertTrue(d.startswith('[Service]\nExecStartPre=\nExecStartPre=/py '))
         self.assertLess(d.index('cs_firewall.py tables'), d.index(' -t'))
+
+
+class CaptchaCsp(unittest.TestCase):
+
+    CONF = ('server {\n    include /www/server/panel/vhost/nginx/extension/x/*.conf;\n'
+            '    add_header Content-Security-Policy "default-src \'self\'; script-src \'self\'; style-src \'self\'; '
+            'img-src \'self\' data:; frame-ancestors \'none\'; form-action \'none\'" always;\n}\n')
+
+    def test_patch(self):
+        on = nginx.csp_patch(self.CONF, True)
+        self.assertIn("script-src 'self' $csw_captcha_src;", on)
+        self.assertIn("frame-src 'self' $csw_captcha_src\" always;", on)
+        self.assertIn("frame-ancestors 'none'", on)
+        self.assertEqual(nginx.csp_patch(on, True), on)
+        off = nginx.csp_patch(on, False)
+        self.assertNotIn('$csw_captcha_src', off)
+        self.assertIn("script-src 'self'; style-src", off)
+        self.assertEqual(nginx.csp_patch('server { listen 80; }\n', True), 'server { listen 80; }\n')
+
+    def test_site_conf_declares_var(self):
+        self.assertIn('set $csw_captcha_src "";', nginx.render_site_conf(True))

@@ -76,8 +76,16 @@ function M.New(siteKey, secretKey, TemplateFilePath, captcha_provider, ret_code)
     return nil
 end
 
+-- aaPanel CrowdSec WAF: источники виджета для CSP сайта (переменная $csw_captcha_src в его строке CSP)
+local captcha_csp = {
+    turnstile = "https://challenges.cloudflare.com",
+    hcaptcha = "https://hcaptcha.com https://*.hcaptcha.com",
+    recaptcha = "https://www.recaptcha.net https://www.google.com https://www.gstatic.com",
+}
+
 function M.apply()
-    ngx.header.content_type = "text/html"
+    pcall(function() ngx.var.csw_captcha_src = captcha_csp[M.CaptchaProvider] or "" end)
+    ngx.header.content_type = "text/html; charset=utf-8"
     ngx.header.cache_control = "no-cache"
     ngx.status = M.ret_code
     ngx.say(M.Template)

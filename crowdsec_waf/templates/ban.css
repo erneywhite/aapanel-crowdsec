@@ -79,3 +79,5 @@ button.lang:focus-visible { outline: 2px solid var(--color-focus); outline-offse
   dt { margin-top: var(--space-sm); }
 }
 @media (prefers-reduced-motion: reduce) { button.lang { transition: none; } }
+
+#captcha { margin: var(--space-lg) 0 var(--space-md); min-height: 65px; }

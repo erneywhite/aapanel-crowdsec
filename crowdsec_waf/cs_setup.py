@@ -373,6 +373,10 @@ def connect_nginx(settings):
     changed = ensure_bouncer(settings)
     say(_('Копирую Lua-библиотеки в %s', nginx.LUA_HOME))
     nginx.deploy_lua(core.PLUGIN_DIR)
+    refresh = nginx.refresh_sites()
+    if refresh:
+        say(_('Обновляю файлы защищённых сайтов: %d', len([p for p in refresh if p.endswith(nginx.SITE_CONF)])))
+        nginx.apply(refresh, reload=False)
     http = nginx.render_http_conf(rules.captcha_settings(settings)['enabled'])
     if core.read(nginx.HTTP_CONF) != http or changed:
         say(_('Подключаю баунсер к nginx: nginx -t и перезагрузка'))
@@ -467,7 +471,10 @@ def uninstall():
     им могут пользоваться и без плагина, а удалить пакет можно одной командой apt."""
     import shutil
     if nginx.nginx_installed():
-        changes = {nginx.site_conf_path(s): None for s in nginx.protected_sites()}
+        changes = {}
+        for s in nginx.list_sites():
+            if s['protected']:
+                changes.update(nginx.site_changes(s['site'], False, info=s))
         changes[nginx.HTTP_CONF] = None
         try:
             nginx.apply(changes)

@@ -199,15 +199,13 @@ class crowdsec_waf_main:
             return err(_('Сначала подключите CrowdSec к nginx (вкладка «Статус»)'))
         changes = {}
         for s in nginx.list_sites():
-            if protect and not s['protected']:
-                changes[nginx.site_conf_path(s['site'])] = nginx.render_site_conf(True)
-            elif not protect and s['protected']:
-                changes[nginx.site_conf_path(s['site'])] = None
+            if protect != s['protected']:
+                changes.update(nginx.site_changes(s['site'], protect, True, info=s))
         if not changes:
             return ok(msg=_('Ничего не изменилось'))
         nginx.apply(changes)
-        return ok(msg=_('Защита включена на сайтах: %d', len(changes)) if protect
-                  else _('Защита снята с сайтов: %d', len(changes)))
+        n = len([k for k in changes if k.endswith(nginx.SITE_CONF)])
+        return ok(msg=_('Защита включена на сайтах: %d', n) if protect else _('Защита снята с сайтов: %d', n))
 
     # ------------------------------------------------------------ файрвол
 

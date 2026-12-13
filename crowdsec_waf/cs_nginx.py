@@ -148,7 +148,9 @@ def init_state():
 
 
 def render_site_conf(appsec=True):
-    lines = [MARK]
+    # $csw_captcha_src пуст на обычных страницах; в ответе с капчей баунсер кладёт туда адрес сервиса
+    # капчи, и строка CSP сайта (её правит csp_patch) пропускает виджет только на этой странице
+    lines = [MARK, 'set $csw_captcha_src "";']
     if not appsec:
         lines.append('set $crowdsec_disable_appsec 1;')
     lines += [
@@ -330,7 +332,65 @@ def set_site(site, protect, appsec=True):
     known_site(site)
     if protect and not os.path.exists(HTTP_CONF):
         raise NginxError(_('Сначала подключите CrowdSec к nginx (вкладка «Статус»)'))
-    apply({site_conf_path(site): render_site_conf(appsec) if protect else None})
+    apply(site_changes(site, protect, appsec))
+
+
+CSP_RE = re.compile(r'^(\s*add_header\s+Content-Security-Policy\s+)(["\'])(.*?)\2', re.M | re.I)
+CSP_VAR = '$csw_captcha_src'
+
+
+def _csp_value(value, on):
+    """script-src и frame-src получают $csw_captcha_src. Если директивы нет, она создаётся из default-src:
+    политика на обычных страницах от этого не меняется. Снятие убирает только переменную."""
+    if not on:
+        return re.sub(r'\s*' + re.escape(CSP_VAR), '', value)
+    if CSP_VAR in value:
+        return value
+    parts = [p.strip() for p in value.split(';') if p.strip()]
+    names = [p.split()[0].lower() for p in parts]
+    default = parts[names.index('default-src')].split()[1:] if 'default-src' in names else ["'self'"]
+    if default == ["'none'"]:
+        default = []
+    for d in ('script-src', 'frame-src'):
+        if d in names:
+            i = names.index(d)
+            vals = [v for v in parts[i].split()[1:] if v != "'none'"]
+            parts[i] = ' '.join([d] + vals + [CSP_VAR])
+        else:
+            parts.append(' '.join([d] + default + [CSP_VAR]))
+            names.append(d)
+    return '; '.join(parts)
+
+
+def csp_patch(text, on):
+    """Правит все строки add_header Content-Security-Policy в конфиге сайта."""
+    return CSP_RE.sub(lambda m: m.group(1) + m.group(2) + _csp_value(m.group(3), on) + m.group(2), text)
+
+
+def site_changes(site, protect, appsec=True, info=None):
+    """Файл защиты сайта и, если у сайта есть CSP, правка его строки в конфиге aaPanel — одной транзакцией."""
+    changes = {site_conf_path(site): render_site_conf(appsec) if protect else None}
+    info = info or next((s for s in list_sites() if s['site'] == site), None)
+    if info and info.get('vhost'):
+        path = os.path.join(VHOST_DIR, info['vhost'])
+        text = core.read(path)
+        new = csp_patch(text, protect)
+        if new != text:
+            changes[path] = new
+    return changes
+
+
+def refresh_sites():
+    """Файлы защищённых сайтов под текущую версию плагина (переменная капчи, правка CSP). Возвращает
+    изменения, которые ещё не применены; пусто, если всё и так актуально."""
+    changes = {}
+    for s in list_sites():
+        if not s['protected']:
+            continue
+        for path, text in site_changes(s['site'], True, s['appsec'], info=s).items():
+            if core.read(path) != text:
+                changes[path] = text
+    return changes
 
 
 def protected_sites():
@@ -339,7 +399,10 @@ def protected_sites():
 
 def disconnect():
     """Убирает баунсер из nginx целиком: файлы сайтов и http-уровня. Lua-библиотеки остаются."""
-    changes = {site_conf_path(s): None for s in protected_sites()}
+    changes = {}
+    for s in list_sites():
+        if s['protected']:
+            changes.update(site_changes(s['site'], False, info=s))
     changes[HTTP_CONF] = None
     apply(changes)
 

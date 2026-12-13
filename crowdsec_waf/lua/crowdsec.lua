@@ -914,6 +914,10 @@ function csmod.Allow(ip)
           return
         end
       end
+      -- aaPanel CrowdSec WAF: стили и скрипт страницы капчи отдаём до записи «адреса, куда вернуть
+      if remediation == "captcha" and captcha_ok and ban.serve_asset() then
+          return
+      end
       -- if the remediation is a captcha and captcha is well configured
       if remediation == "captcha" and captcha_ok and ngx.var.uri ~= "/favicon.ico" then
           local previous_uri, flags = ngx.shared.crowdsec_cache:get("captcha_"..ip)

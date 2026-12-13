@@ -8,7 +8,8 @@ M.redirect_location = ""
 M.ret_code = ngx.HTTP_FORBIDDEN
 M.assets = {}
 M.ASSET_PREFIX = "/csw-ban-assets/"
-local ASSET_TYPES = { ["ban.css"] = "text/css; charset=utf-8", ["ban.js"] = "application/javascript; charset=utf-8" }
+local ASSET_TYPES = { ["ban.css"] = "text/css; charset=utf-8", ["ban.js"] = "application/javascript; charset=utf-8",
+                      ["captcha.js"] = "application/javascript; charset=utf-8" }
 
 
 function M.new(template_path, redirect_location, ret_code)
@@ -40,7 +41,7 @@ function M.new(template_path, redirect_location, ret_code)
     -- потому что Content-Security-Policy сайта (style-src 'self') запрещает встроенные <style> и <script>
     if template_file_ok then
         local dir = template_path:match("^(.*)/[^/]*$") or "."
-        for _, name in ipairs({"ban.css", "ban.js"}) do
+        for _, name in ipairs({"ban.css", "ban.js", "captcha.js"}) do
             local f = dir .. "/" .. name
             if utils.file_exist(f) then M.assets[name] = utils.read_file(f) end
         end
@@ -60,6 +61,21 @@ end
 local function html_escape(v)
     v = tostring(v or "")
     return (v:gsub("[&<>\"']", { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;", ['"'] = "&quot;", ["'"] = "&#39;" }))
+end
+
+-- Стили и скрипты страниц бана и капчи: забаненный и тот, кому показана капча, получают их отсюда.
+-- Возвращает true, если запрос был за таким файлом и ответ уже отдан.
+function M.serve_asset()
+    local uri = ngx.var.uri or ""
+    if uri:sub(1, #M.ASSET_PREFIX) ~= M.ASSET_PREFIX then return false end
+    local name = uri:sub(#M.ASSET_PREFIX + 1)
+    if M.assets[name] == nil then return false end
+    ngx.header.content_type = ASSET_TYPES[name]
+    ngx.header.cache_control = "no-cache"
+    ngx.status = ngx.HTTP_OK
+    ngx.say(M.assets[name])
+    ngx.exit(ngx.HTTP_OK)
+    return true
 end
 
 function M.render()
@@ -96,18 +112,7 @@ function M.apply(...)
         return
     end
     -- запросы забаненного за стилями и скриптом самой страницы бана
-    local uri = ngx.var.uri or ""
-    if uri:sub(1, #M.ASSET_PREFIX) == M.ASSET_PREFIX then
-        local name = uri:sub(#M.ASSET_PREFIX + 1)
-        if M.assets[name] ~= nil then
-            ngx.header.content_type = ASSET_TYPES[name]
-            ngx.header.cache_control = "no-cache"
-            ngx.status = ngx.HTTP_OK
-            ngx.say(M.assets[name])
-            ngx.exit(ngx.HTTP_OK)
-            return
-        end
-    end
+    if M.serve_asset() then return end
     if M.template_str ~= "" then
         ngx.header.content_type = "text/html; charset=utf-8"
         ngx.header.cache_control = "no-cache"
