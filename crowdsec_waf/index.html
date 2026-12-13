@@ -196,6 +196,10 @@ html.dark .csw{
 .csw-kv dt{color:var(--a-muted);font-weight:400}
 .csw-kv dd{margin:0;overflow-wrap:anywhere}
 .csw-comp .note{font-size:12px;color:var(--a-muted);margin:0}
+.csw-chip-btn{border:0;font:inherit;font-size:11px;cursor:pointer}
+.csw-chip-btn:hover{background:color-mix(in oklch, var(--st-warn) 28%, transparent)}
+.csw-chip-btn:focus-visible{outline:2px solid var(--st-warn);outline-offset:1px}
+.csw-chip-btn[disabled]{opacity:.45;cursor:not-allowed}
 .csw-comp .foot{margin-top:auto;display:flex;gap:8px;padding-top:2px}
 .csw-comp .csw-switch{align-items:flex-start;font-size:12px;font-weight:400}
 /* панель делает label и dt жирными: внутри карточек вес обычный */
@@ -646,7 +650,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   var LANG = 'ru';
 
   var EN = {
-    'есть {v}': '{v} available',
+    'последняя': 'latest',
+    'обновить до {v}': 'upgrade to {v}',
     'Обновить CrowdSec и firewall-баунсер до новых версий? Службы перезапустятся, защита прервётся на несколько секунд.': 'Upgrade CrowdSec and the firewall bouncer to the new versions? The services restart and protection pauses for a few seconds.',
     'Обновление': 'Upgrade',
     'Обновление пакетов': 'Package upgrade',
@@ -1397,8 +1402,12 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   }
   // версия пакета без суффикса сборки: 1.8.4 вместо 1.8.4-1~noble
   function shortVer(v) { return String(v || '').replace(/[-~+].*$/, ''); }
-  function upgradeBtn(running) {
-    return '<div class="foot"><button class="csw-btn sm main" data-act="pkg-upgrade"' + (running ? ' disabled' : '') + '>' + esc(t('Обновить')) + '</button></div>';
+  // бабл у версии: «последняя» или кнопка «обновить до X», которая спрашивает подтверждение
+  function verBubble(up, running) {
+    if (!up || !up.candidate) return '';
+    if (!up.newer) return ' <span class="csw-chip ok">' + esc(t('последняя')) + '</span>';
+    return ' <button class="csw-chip warn csw-chip-btn" data-act="pkg-upgrade"' + (running ? ' disabled' : '') + ' title="' + esc(t('Обновить')) + '">' +
+      esc(t('обновить до {v}', { v: shortVer(up.candidate) })) + '</button>';
   }
   function state_(ok, text) { return chip(text, ok === true ? 'ok' : ok === false ? 'bad' : ''); }
   // строки «параметр — значение»; raw: значение уже размечено
@@ -1433,9 +1442,8 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     var csUp = (d.updates || {}).crowdsec;
     if (d.installed) {
       html += kv([[t('Версия'), esc(d.version || '?') + (d.version_ok ? '' : ' · ' + esc(t('нужна версия не ниже {v}', { v: d.min_version }))) +
-                    (csUp && csUp.newer ? ' ' + chip(t('есть {v}', { v: shortVer(csUp.candidate) }), 'warn') : '')], [t('Служба'), esc(d.service)],
+                    verBubble(csUp, running)], [t('Служба'), esc(d.service)],
                   d.service === 'active' ? [t('Local API'), esc(d.lapi ? t('отвечает') : t('не отвечает'))] : null], true);
-      if (csUp && csUp.newer) html += upgradeBtn(running);
     }
     html += '</section>';
     // nginx
@@ -1502,7 +1510,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     html += '<p class="note">' + esc(t('Баны действуют на весь сервер: SSH, почта, панель, сайты.')) + '</p>';
     var ups = (state.status && state.status.updates) || {}, fwUp = ups['crowdsec-firewall-bouncer-nftables'] || ups['crowdsec-firewall-bouncer-iptables'];
     if (f.installed) {
-      html += kv([fwUp ? [t('Версия'), esc(shortVer(fwUp.installed)) + (fwUp.newer ? ' ' + chip(t('есть {v}', { v: shortVer(fwUp.candidate) }), 'warn') : '')] : null,
+      html += kv([fwUp ? [t('Версия'), esc(shortVer(fwUp.installed)) + verBubble(fwUp, running)] : null,
                   f.counts ? [t('В блокировке'), esc('IPv4 ' + fmtNum(f.counts.crowdsec || 0) + ' · IPv6 ' + fmtNum(f.counts.crowdsec6 || 0))] : null], true);
     }
     html += sw('csw-fw-forward', fwd, running ? 'disabled' : '', esc(t('и проброшенные порты Docker (forward)')));
@@ -1511,7 +1519,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
         '<p class="note">' + esc(f.web_page ? t('Порты 80 и 443 открыты забаненным: там их встречает страница блокировки.') :
           t('Забаненные отрезаны на всех портах: браузер покажет «не удаётся подключиться».')) + '</p>';
     }
-    html += '<div class="foot">' + (fwUp && fwUp.newer ? '<button class="csw-btn sm main" data-act="pkg-upgrade"' + (running ? ' disabled' : '') + '>' + esc(t('Обновить')) + '</button>' : '') + (!f.installed
+    html += '<div class="foot">' + (!f.installed
       ? '<button class="csw-btn sm main" data-act="fw-install"' + (running ? ' disabled' : '') + '>' + esc(t('Установить')) + '</button>'
       : (on ? '<button class="csw-btn sm danger" data-act="fw-off">' + esc(t('Выключить')) + '</button>'
         : '<button class="csw-btn sm main" data-act="fw-on">' + esc(t('Включить')) + '</button>')) + '</div>';
