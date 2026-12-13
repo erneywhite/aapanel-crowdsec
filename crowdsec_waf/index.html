@@ -178,7 +178,29 @@ html.dark .csw{
 .csw-kv{display:grid;grid-template-columns:150px 1fr;gap:4px 12px}
 .csw-kv .k{color:var(--a-muted)}
 .csw-dlg{padding:16px 20px;font-size:13px;line-height:1.6}
-.csw-dash-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;margin-bottom:14px}
+.csw-dash-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;margin-bottom:22px}
+.csw-dash-grid > .csw-chart{margin-bottom:0}
+/* «Сводка»: компоненты сеткой 3×2, у всех карточек одна шапка */
+.csw-sect{display:flex;align-items:center;gap:8px;margin:0 0 10px}
+.csw-sect h3{margin:0;font-size:14px;font-weight:600;color:var(--a-text-strong)}
+.csw-sect .grow{flex:1}
+.csw-comps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.csw-comp{border:1px solid var(--a-border);border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.csw-comp > header{display:flex;align-items:center;gap:8px;min-width:0}
+.csw-comp > header b{font-size:13px;font-weight:600;color:var(--a-text-strong);white-space:nowrap}
+.csw-comp > header .sub{font-size:12px;color:var(--a-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.csw-comp > header .grow{flex:1}
+.csw-comp > header .csw-dot{margin:0;flex:none;background:var(--st-mute)}
+.csw-comp > header .csw-dot.ok{background:var(--st-ok)}
+.csw-kv{display:grid;grid-template-columns:110px minmax(0,1fr);gap:3px 12px;font-size:12px;margin:0}
+.csw-kv dt{color:var(--a-muted)}
+.csw-kv dd{margin:0;overflow-wrap:anywhere}
+.csw-comp .note{font-size:12px;color:var(--a-muted);margin:0}
+.csw-comp .foot{margin-top:auto;display:flex;gap:8px;padding-top:2px}
+.csw-comp .csw-switch{align-items:flex-start;font-size:12px}
+.csw-comp .csw-switch .track{margin-top:1px}
+@media (max-width:1100px){.csw-comps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px){.csw-comps,.csw-dash-grid{grid-template-columns:minmax(0,1fr)}}
 .csw-list{list-style:none;margin:0;padding:0}
 .csw-list li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--a-border);font-size:12px}
 .csw-list li:last-child{border-bottom:0}
@@ -224,7 +246,7 @@ html.dark .csw{
 /* Трафик: цвета классов проверены валидатором палитры (светлая и тёмная тема отдельно) */
 .csw{--c-human:#257de0;--c-bot:#f47230;--c-service:#00b894}
 html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
-.csw-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-bottom:12px}
+.csw-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:12px}
 .csw-tile{border:1px solid var(--a-border);border-radius:6px;padding:8px 12px}
 .csw-tile .lbl{color:var(--a-muted);font-size:12px;display:flex;align-items:center;gap:6px}
 .csw-tile .num{font-size:20px;font-weight:600;color:var(--a-text-strong);line-height:1.3}
@@ -622,6 +644,23 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   var LANG = 'ru';
 
   var EN = {
+    'Local API': 'Local API',
+    'OWASP CRS: только сигналы, без блокировки': 'OWASP CRS: alerts only, no blocking',
+    'WAF на запросах': 'WAF on requests',
+    'Адрес': 'Address',
+    'Блоклист': 'Blocklist',
+    'В блокировке': 'Blocked',
+    'Компоненты': 'Components',
+    'Модуль Lua': 'Lua module',
+    'Опрос LAPI': 'LAPI poll',
+    'Проверить': 'Check',
+    'Сообщество': 'Community',
+    'Файрвол': 'Firewall',
+    'выключен': 'off',
+    'не отвечает': 'not responding',
+    'отвечает': 'responding',
+    'подтягивается': 'being pulled',
+
     'Заблокировать IP': 'Block IP',
     'Сети': 'Networks',
     'сохранён ({h}), оставьте пустым, чтобы не менять': 'saved ({h}), leave empty to keep',
@@ -663,8 +702,6 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Активные баны': 'Active bans',
     'Активных банов': 'Active bans',
     'Атаки и баны': 'Attacks and bans',
-    'блоклист сообщества подтягивается': 'community blocklist is pulled',
-    'блоклист сообщества выключен': 'community blocklist is off',
     'Ловушка для сканеров': 'Scanner trap',
     'Бан с первого же запроса к .env, .git, ключам SSH и AWS, дампам SQL и копиям wp-config, без капчи. Живой посетитель туда не ходит. Работает по логам, поэтому ловит и запросы, на которые aaPanel сам отвечает 404 раньше баунсера.': 'A ban on the very first request for .env, .git, SSH and AWS keys, SQL dumps and wp-config copies, no captcha. A real visitor never goes there. It works from the logs, so it also catches requests that aaPanel answers with its own 404 before the bouncer.',
     'банить за поиск секретных файлов': 'ban for hunting secret files',
@@ -776,10 +813,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'активных блокировок: {n}': 'active bans: {n}',
     'CrowdSec': 'CrowdSec',
     'не установлен': 'not installed',
-    'служба: {s}': 'service: {s}',
     'нужна версия не ниже {v}': 'version {v} or newer is required',
-    'Local API: отвечает': 'Local API: responding',
-    'Local API: не отвечает': 'Local API: not responding',
     'nginx': 'nginx',
     'не найден': 'not found',
     'Lua вшит': 'Lua built in',
@@ -787,15 +821,9 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Баунсер': 'Bouncer',
     'подключён': 'connected',
     'не подключён': 'not connected',
-    'опрос LAPI: {t}': 'LAPI poll: {t}',
     'nginx не смог запустить баунсер': 'nginx could not start the bouncer',
-    'AppSec (WAF на запросах)': 'AppSec (request WAF)',
     'Виртуальные патчи и общие правила': 'Virtual patching and generic rules',
-    'OWASP CRS (только сигналы, без блокировки)': 'OWASP CRS (signals only, no blocking)',
-    'слушает {a}': 'listening on {a}',
     'не слушает': 'not listening',
-    'Сообщество (Central API)': 'Community (Central API)',
-    'проверить': 'check',
     'Установить и настроить': 'Install and set up',
     'Повторить настройку': 'Run setup again',
     'Отключить от nginx': 'Disconnect from nginx',
@@ -945,7 +973,6 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     'Файрвол (nftables)': 'Firewall (nftables)',
     'остановлен': 'stopped',
     'Баны действуют на весь сервер: SSH, почта, панель, сайты.': 'Bans apply to the whole server: SSH, mail, the panel, sites.',
-    'в блокировке: IPv4 {a}, IPv6 {b}': 'blocked: IPv4 {a}, IPv6 {b}',
     'и проброшенные порты Docker (forward)': 'and Docker published ports (forward)',
     'Включить': 'Turn on',
     'Выключить': 'Turn off',
@@ -1356,6 +1383,17 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   // тип решения: бан красным, капча янтарным, остальное нейтрально
   function typeChip(type) { return chip(type, type === 'ban' ? 'bad' : type === 'captcha' ? 'warn' : ''); }
 
+  // шапка карточки компонента: точка состояния, название, пояснение и метка справа
+  function compOpen(cls, title, sub, right) {
+    return '<section class="csw-comp"><header><span class="csw-dot ' + (cls || '') + '"></span><b>' + esc(title) + '</b>' +
+      (sub ? '<span class="sub">' + esc(sub) + '</span>' : '') + '<span class="grow"></span>' + (right || '') + '</header>';
+  }
+  function state_(ok, text) { return chip(text, ok === true ? 'ok' : ok === false ? 'bad' : ''); }
+  // строки «параметр — значение»; raw: значение уже размечено
+  function kv(rows, raw) {
+    return '<dl class="csw-kv">' + rows.filter(Boolean).map(function (r) { return '<dt>' + esc(r[0]) + '</dt><dd>' + (raw ? r[1] : esc(r[1])) + '</dd>'; }).join('') + '</dl>';
+  }
+
   function tag(ok, text) { return '<span class="csw-tag ' + (ok === true ? 'ok' : ok === false ? 'bad' : 'muted') + '">' + esc(text) + '</span>'; }
 
   function renderStatus() {
@@ -1373,47 +1411,49 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     if (d.nginx && d.nginx.nginx && !d.nginx.lua) {
       html += '<div class="csw-note warn">' + esc(t('В nginx нет модуля Lua, поэтому блокировать запросы плагин не может, CrowdSec только находит атаки. Добавьте модуль через компиляцию nginx в aaPanel, как описано в README плагина.')) + '</div>';
     }
-    html += '<div class="csw-cards">';
+    html += '<div class="csw-sect"><h3>' + esc(t('Компоненты')) + '</h3><span class="grow"></span>' +
+      (d.connected ? '<button class="csw-btn danger" data-act="disconnect"' + (running ? ' disabled' : '') + '>' + esc(t('Отключить от nginx')) + '</button>' : '') +
+      '<button class="csw-btn main" data-act="setup"' + (running ? ' disabled' : '') + '>' + esc(d.installed && d.connected ? t('Повторить настройку') : t('Установить и настроить')) + '</button></div>';
+    html += '<div class="csw-comps">';
     // CrowdSec
-    var cs = !d.installed ? 'st-bad' : d.service === 'active' && d.version_ok && d.lapi !== false ? 'st-ok' : 'st-bad';
-    html += '<div class="csw-card ' + cs + '"><h4>' + esc(t('CrowdSec')) + (d.installed ? tag(d.service === 'active', d.version || '?') : tag(false, t('не установлен'))) + '</h4>';
+    var csOk = d.installed && d.service === 'active' && d.version_ok && d.lapi !== false;
+    html += compOpen(csOk ? 'ok' : 'bad', t('CrowdSec'), '', d.installed ? state_(csOk, csOk ? t('работает') : t('не работает')) : state_(false, t('не установлен')));
     if (d.installed) {
-      html += '<div class="line">' + esc(t('служба: {s}', { s: d.service })) + '</div>';
-      if (!d.version_ok) html += '<div class="line">' + esc(t('нужна версия не ниже {v}', { v: d.min_version })) + '</div>';
-      if (d.service === 'active') html += '<div class="line">' + esc(d.lapi ? t('Local API: отвечает') : t('Local API: не отвечает')) + '</div>';
+      html += kv([[t('Версия'), (d.version || '?') + (d.version_ok ? '' : ' · ' + t('нужна версия не ниже {v}', { v: d.min_version }))], [t('Служба'), d.service],
+                  d.service === 'active' ? [t('Local API'), d.lapi ? t('отвечает') : t('не отвечает')] : null]);
     }
-    html += '</div>';
+    html += '</section>';
     // nginx
     var ng = d.nginx || {};
-    html += '<div class="csw-card ' + (ng.nginx && ng.lua ? 'st-ok' : ng.nginx ? 'st-warn' : 'st-bad') + '"><h4>' + esc(t('nginx')) + (ng.nginx ? tag(true, ng.version) + tag(ng.lua, ng.lua ? t('Lua вшит') : t('нет Lua')) : tag(false, t('не найден'))) + '</h4></div>';
+    html += compOpen(ng.nginx && ng.lua ? 'ok' : ng.nginx ? 'warn' : 'bad', t('nginx'), '', ng.nginx ? state_(ng.lua ? true : null, ng.lua ? t('Lua вшит') : t('нет Lua')) : state_(false, t('не найден')));
+    if (ng.nginx) html += kv([[t('Версия'), ng.version || '?'], [t('Модуль Lua'), ng.lua ? t('есть') : t('нет')]]);
+    html += '</section>';
     // баунсер
-    var b = d.bouncer, init = d.init_state;
-    html += '<div class="csw-card ' + (d.connected && (!init || init.ok) ? 'st-ok' : d.connected ? 'st-bad' : 'st-warn') + '"><h4>' + esc(t('Баунсер')) + tag(d.connected && (!init || init.ok), d.connected ? t('подключён') : t('не подключён')) + '</h4>';
-    if (b) html += '<div class="line">' + esc(t('опрос LAPI: {t}', { t: ago(parseTime(b.last_pull)) })) + '</div>';
-    if (d.connected && init && !init.ok) html += '<div class="line" style="color:var(--a-danger)">' + esc(t('nginx не смог запустить баунсер')) + ': <span class="csw-mono">' + esc(init.text) + '</span></div>';
-    html += '</div>';
+    var b = d.bouncer, init = d.init_state, bOk = d.connected && (!init || init.ok);
+    html += compOpen(bOk ? 'ok' : d.connected ? 'bad' : 'warn', t('Баунсер'), '', state_(bOk ? true : d.connected ? false : null, d.connected ? t('подключён') : t('не подключён')));
+    if (b) html += kv([[t('Опрос LAPI'), ago(parseTime(b.last_pull))]]);
+    if (d.connected && init && !init.ok) html += '<p class="note" style="color:var(--st-bad)">' + esc(t('nginx не смог запустить баунсер')) + ': <span class="csw-mono">' + esc(init.text) + '</span></p>';
+    html += '</section>';
     // AppSec
     var st = d.settings || {};
-    html += '<div class="csw-card ' + (!st.appsec ? '' : d.appsec_listen ? 'st-ok' : 'st-bad') + '"><h4>' + esc(t('AppSec (WAF на запросах)')) + (st.appsec ? tag(d.appsec_listen === true, d.appsec_listen ? t('слушает {a}', { a: d.appsec_addr || '127.0.0.1:7422' }) : t('не слушает')) : '') + '</h4>';
-    html += '<div>' + sw('csw-appsec', st.appsec, running || !d.installed ? 'disabled' : '', esc(t('Виртуальные патчи и общие правила'))) + '</div>';
-    html += '<div style="margin-top:4px">' + sw('csw-crs', st.crs, running || !d.installed || !st.appsec ? 'disabled' : '', esc(t('OWASP CRS (только сигналы, без блокировки)'))) + '</div>';
-    html += '</div>';
+    html += compOpen(!st.appsec ? '' : d.appsec_listen ? 'ok' : 'bad', t('AppSec'), t('WAF на запросах'),
+      st.appsec ? state_(d.appsec_listen === true, d.appsec_listen ? t('работает') : t('не слушает')) : state_(null, t('выключен')));
+    if (st.appsec) html += kv([[t('Адрес'), '<span class="csw-mono">' + esc(d.appsec_addr || '127.0.0.1:7422') + '</span>']], true);
+    html += sw('csw-appsec', st.appsec, running || !d.installed ? 'disabled' : '', esc(t('Виртуальные патчи и общие правила')));
+    html += sw('csw-crs', st.crs, running || !d.installed || !st.appsec ? 'disabled' : '', esc(t('OWASP CRS: только сигналы, без блокировки')));
+    html += '</section>';
     // файрвол: заполняется отдельным запросом
     // карточка из прошлых данных, если они есть: при автообновлении она не мигает «Загрузкой…»
     var fwc = state.fw ? firewallCard() : null;
-    html += fwc ? '<div class="csw-card ' + fwc.cls + '" id="csw-fw-card">' + fwc.html + '</div>'
-      : '<div class="csw-card" id="csw-fw-card"><h4>' + esc(t('Файрвол (nftables)')) + '</h4><div class="line">' + esc(t('Загрузка…')) + '</div></div>';
+    html += fwc ? '<section class="csw-comp" id="csw-fw-card">' + fwc.html + '</section>'
+      : '<section class="csw-comp" id="csw-fw-card"><header><span class="csw-dot"></span><b>' + esc(t('Файрвол')) + '</b><span class="sub">nftables</span></header><p class="note">' + esc(t('Загрузка…')) + '</p></section>';
     // CAPI
     var cp = state.capi;
-    html += '<div class="csw-card' + (cp ? (cp.ok ? ' st-ok' : ' st-bad') : '') + '" id="csw-capi-card"><h4>' + esc(t('Сообщество (Central API)')) + '<span id="csw-capi">' +
-      (cp ? tag(cp.ok, cp.ok ? t('подключён') : t('не подключён')) : '') + '</span></h4>' +
-      (cp && cp.ok ? '<div class="line">' + esc(cp.blocklist ? t('блоклист сообщества подтягивается') : t('блоклист сообщества выключен')) + '</div>' : '') +
-      (d.installed && d.service === 'active' ? '<button class="csw-btn sm" data-act="capi">' + esc(t('проверить')) + '</button>' : '') + '</div>';
+    html += compOpen(cp ? (cp.ok ? 'ok' : 'bad') : '', t('Сообщество'), 'Central API', '<span id="csw-capi">' + (cp ? state_(cp.ok, cp.ok ? t('подключён') : t('не подключён')) : '') + '</span>');
+    if (cp && cp.ok) html += kv([[t('Блоклист'), cp.blocklist ? t('подтягивается') : t('выключен')]]);
+    if (d.installed && d.service === 'active') html += '<div class="foot"><button class="csw-btn sm" data-act="capi">' + esc(t('Проверить')) + '</button></div>';
+    html += '</section>';
     html += '</div>';
-    html += '<div class="csw-bar" style="margin-top:12px">' +
-      '<button class="csw-btn main" data-act="setup"' + (running ? ' disabled' : '') + '>' + esc(d.installed && d.connected ? t('Повторить настройку') : t('Установить и настроить')) + '</button>' +
-      (d.connected ? '<button class="csw-btn danger" data-act="disconnect"' + (running ? ' disabled' : '') + '>' + esc(t('Отключить от nginx')) + '</button>' : '') +
-      '</div>';
     patchHtml('#csw-overview', html);
     // CAPI проверяется сам при первом показе; сервер держит ответ 10 минут, так что автообновление сеть не дёргает
     if (d.installed && d.service === 'active' && (!state.capiAt || Date.now() - state.capiAt > 600000)) checkCapi(false);
@@ -1422,11 +1462,11 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 
   function checkCapi(force) {
     state.capiAt = Date.now();
-    if (force || !state.capi) $('#csw-capi').html(tag(null, '…'));
+    if (force || !state.capi) $('#csw-capi').html(state_(null, '…'));
     return api('capi_status', { force: force ? 1 : 0 }, true).then(function (res) {
       state.capi = res.data;
       if (state.status) renderStatus();
-    }, function () { $('#csw-capi').html(tag(false, t('ошибка'))); });
+    }, function () { $('#csw-capi').html(state_(false, t('ошибка'))); });
   }
 
   function loadFirewall() {
@@ -1435,32 +1475,30 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 
   function renderFirewall() {
     var c = firewallCard();
-    var $fw = $('#csw-fw-card');
-    if ($fw.attr('class') !== 'csw-card ' + c.cls) $fw.attr('class', 'csw-card ' + c.cls);
     patchHtml('#csw-fw-card', c.html);
   }
 
   function firewallCard() {
     var f = state.fw, running = state.status && state.status.job && state.status.job.status === 'running', html;
     var fwd = (f.hooks || []).indexOf('forward') !== -1 || (!f.installed && (f.settings || {}).forward);
-    var cls = !f.installed ? '' : f.service === 'active' ? 'st-ok' : 'st-warn';
-    html = '<h4>' + esc(t('Файрвол (nftables)')) + (f.installed ? tag(f.service === 'active' ? true : null, f.service === 'active' ? t('работает') : t('остановлен')) : tag(null, t('не установлен'))) + '</h4>';
-    html += '<div class="line">' + esc(t('Баны действуют на весь сервер: SSH, почта, панель, сайты.')) + '</div>';
+    var on = f.installed && f.service === 'active';
+    html = '<header><span class="csw-dot ' + (!f.installed ? '' : on ? 'ok' : 'warn') + '"></span><b>' + esc(t('Файрвол')) + '</b><span class="sub">nftables</span><span class="grow"></span>' +
+      (f.installed ? state_(on ? true : null, on ? t('работает') : t('остановлен')) : state_(null, t('не установлен'))) + '</header>';
+    html += '<p class="note">' + esc(t('Баны действуют на весь сервер: SSH, почта, панель, сайты.')) + '</p>';
     if (f.installed && f.counts) {
-      html += '<div class="line">' + esc(t('в блокировке: IPv4 {a}, IPv6 {b}', { a: fmtNum(f.counts.crowdsec || 0), b: fmtNum(f.counts.crowdsec6 || 0) })) + '</div>';
+      html += kv([[t('В блокировке'), 'IPv4 ' + fmtNum(f.counts.crowdsec || 0) + ' · IPv6 ' + fmtNum(f.counts.crowdsec6 || 0)]]);
     }
-    html += '<div style="margin-top:6px">' + sw('csw-fw-forward', fwd, running ? 'disabled' : '', esc(t('и проброшенные порты Docker (forward)'))) + '</div>';
-    if (f.installed && f.service === 'active') {
-      html += '<div style="margin-top:6px">' + sw('csw-fw-page', !!f.web_page, running ? 'disabled' : '', esc(t('показывать забаненным страницу блокировки на сайтах'))) + '</div>' +
-        '<div class="line">' + esc(f.web_page ? t('Порты 80 и 443 открыты забаненным: там их встречает страница блокировки.') :
-          t('Забаненные отрезаны на всех портах: браузер покажет «не удаётся подключиться».')) + '</div>';
+    html += sw('csw-fw-forward', fwd, running ? 'disabled' : '', esc(t('и проброшенные порты Docker (forward)')));
+    if (on) {
+      html += sw('csw-fw-page', !!f.web_page, running ? 'disabled' : '', esc(t('показывать забаненным страницу блокировки на сайтах'))) +
+        '<p class="note">' + esc(f.web_page ? t('Порты 80 и 443 открыты забаненным: там их встречает страница блокировки.') :
+          t('Забаненные отрезаны на всех портах: браузер покажет «не удаётся подключиться».')) + '</p>';
     }
-    html += '<div class="csw-bar" style="margin:8px 0 0">' + (!f.installed
+    html += '<div class="foot">' + (!f.installed
       ? '<button class="csw-btn sm main" data-act="fw-install"' + (running ? ' disabled' : '') + '>' + esc(t('Установить')) + '</button>'
-      : (f.service === 'active'
-        ? '<button class="csw-btn sm danger" data-act="fw-off">' + esc(t('Выключить')) + '</button>'
+      : (on ? '<button class="csw-btn sm danger" data-act="fw-off">' + esc(t('Выключить')) + '</button>'
         : '<button class="csw-btn sm main" data-act="fw-on">' + esc(t('Включить')) + '</button>')) + '</div>';
-    return { cls: cls, html: html };
+    return { html: html };
   }
 
 
