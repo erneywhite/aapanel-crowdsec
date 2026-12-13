@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Проверка</title>
+<title>Verification</title>
 <link rel="stylesheet" href="/csw-ban-assets/ban.css">
 <script src="/csw-ban-assets/captcha.js"></script>
 <script src="{{captcha_frontend_js}}" async defer></script>
@@ -16,13 +16,12 @@
       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4"/><path d="M12 16h.01"/>
     </svg>
   </div>
-  <h1 data-t="title">Проверка</h1>
-  <p data-t="lead">С вашего адреса пришли подозрительные запросы. Пройдите проверку, и сайт откроется.</p>
+  <h1 data-t="title">Verification</h1>
+  <p data-t="lead">Suspicious requests came from your address. Pass the check and the site will open.</p>
   <div id="captcha" class="{{captcha_frontend_key}}" data-sitekey="{{captcha_site_key}}" data-callback="captchaCallback" data-key="{{captcha_frontend_key}}-response"></div>
-  <p class="note" id="csw-status" data-t="note">После проверки страница обновится сама.</p>
+  <p class="note" id="csw-status" data-t="note">The page will reload by itself after the check.</p>
   <footer>
     <span>CrowdSec</span>
-    <button class="lang" type="button" id="lang">English</button>
   </footer>
 </main>
 </body>

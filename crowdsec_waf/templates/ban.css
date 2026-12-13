@@ -1,7 +1,7 @@
 /* aaPanel CrowdSec WAF: ban page. The IP, host, request and time placeholders are filled in by plugins/crowdsec/ban.lua (HTML-escaped).
  * Hallmark · component: ban page · genre: editorial · theme: custom (vibe: "calm notice, nothing alarming")
  * paper oklch(97% 0.006 85) / dark oklch(19% 0.012 260) · accent oklch(70% 0.15 70) amber · system sans + system mono
- * states: default · hover · focus · active (language switch)
+ * no interactive elements: the language follows the browser
  * pre-emit critique: P4 H5 E5 S5 R5 V4
  */
 :root {
@@ -65,19 +65,11 @@ dd { margin: 0; font: var(--text-sm)/1.6 var(--font-mono); overflow-wrap: anywhe
 .note { font-size: var(--text-sm); margin-bottom: 0; }
 footer { margin-top: var(--space-lg); display: flex; justify-content: space-between; align-items: center; gap: var(--space-md);
   font-size: var(--text-sm); color: var(--color-muted); }
-button.lang {
-  font: inherit; color: var(--color-muted); background: none; border: 1px solid var(--color-rule);
-  border-radius: 999px; padding: var(--space-xs) var(--space-md); cursor: pointer; white-space: nowrap;
-  transition: border-color 150ms var(--ease-out), color 150ms var(--ease-out);
-}
-button.lang:hover { color: var(--color-ink); border-color: var(--color-muted); }
-button.lang:active { transform: translateY(1px); }
-button.lang:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 @media (max-width: 420px) {
   main { padding: var(--space-lg) var(--space-md) var(--space-md); }
   dl { grid-template-columns: minmax(0, 1fr); gap: 0 0; }
   dt { margin-top: var(--space-sm); }
 }
-@media (prefers-reduced-motion: reduce) { button.lang { transition: none; } }
+@media (prefers-reduced-motion: reduce) {  }
 
 #captcha { margin: var(--space-lg) 0 var(--space-md); min-height: 65px; }
