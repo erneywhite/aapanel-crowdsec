@@ -23,6 +23,7 @@ import cs_core as core  # noqa: E402
 from cs_i18n import _  # noqa: E402
 
 TABLE = 'csw_restrict'
+GEO_TABLE = 'csw_geo'  # отдельно: десятки тысяч подсетей не должны тормозить и ронять правила портов
 UNIT = 'crowdsec-waf-restrict'
 UNIT_DIR = '/etc/systemd/system'
 PANEL_PORT_FILE = '/www/server/panel/data/port.pl'
@@ -197,7 +198,7 @@ def _set(name, typ, items):
     return '    set %s { %s }' % (name, body)
 
 
-def render(ports, v4, v6, closed=(), int4=None, int6=None, geo4=(), geo6=()):
+def render(ports, v4, v6, closed=(), int4=None, int6=None):
     """Скрипт для nft -f: таблица создаётся, очищается и описывается заново одним проходом.
     ports — только белый список (allow4/allow6), closed — только внутренние сети и сам сервер (int4/int6)."""
     int4 = v4 if int4 is None else int4
@@ -208,11 +209,7 @@ def render(ports, v4, v6, closed=(), int4=None, int6=None, geo4=(), geo6=()):
              _set('allow4', 'ipv4_addr', v4), _set('allow6', 'ipv6_addr', v6),
              _set('int4', 'ipv4_addr', int4), _set('int6', 'ipv6_addr', int6),
              _set('ports', 'inet_service', ports), _set('closed', 'inet_service', closed),
-             _set('geo4', 'ipv4_addr', geo4), _set('geo6', 'ipv6_addr', geo6),
              '    chain input {', '        type filter hook input priority -5; policy accept;']
-    # страны и ASN: все порты, кроме белого списка и своих сетей сервера
-    lines.append('        ct state new ip saddr @geo4 ip saddr != @allow4 counter drop')
-    lines.append('        ct state new ip6 saddr @geo6 ip6 saddr != @allow6 counter drop')
     for setname, a4, a6 in (('closed', 'int4', 'int6'), ('ports', 'allow4', 'allow6')):
         for proto in ('tcp', 'udp'):
             # только новые соединения: ответы на исходящие соединения сервера приходят на эфемерные порты,
@@ -223,9 +220,7 @@ def render(ports, v4, v6, closed=(), int4=None, int6=None, geo4=(), geo6=()):
     # Порты Docker идут мимо input: Docker делает DNAT в адрес контейнера, и пакет проходит через forward.
     # Исходный порт остаётся в conntrack (ct original proto-dst). Ответы контейнера приходят с его
     # внутреннего адреса, который в наборах разрешённых, поэтому режутся только чужие входящие.
-    lines += ['    chain forward {', '        type filter hook forward priority -5; policy accept;',
-              '        ct state new ct status dnat ip saddr @geo4 ip saddr != @allow4 counter drop',
-              '        ct state new ct status dnat ip6 saddr @geo6 ip6 saddr != @allow6 counter drop']
+    lines += ['    chain forward {', '        type filter hook forward priority -5; policy accept;']
     for setname, a4, a6 in (('closed', 'int4', 'int6'), ('ports', 'allow4', 'allow6')):
         lines.append('        ct state new meta l4proto { tcp, udp } ct status dnat ct original proto-dst @%s ip saddr != @%s counter drop' % (setname, a4))
         lines.append('        ct state new meta l4proto { tcp, udp } ct status dnat ct original proto-dst @%s ip6 saddr != @%s counter drop' % (setname, a6))
@@ -233,9 +228,52 @@ def render(ports, v4, v6, closed=(), int4=None, int6=None, geo4=(), geo6=()):
     return '\n'.join(lines)
 
 
+def render_geo(geo4, geo6, v4, v6):
+    """Таблица стран и ASN. v4/v6 — исключения: белый список, свои сети, Cloudflare и свои прокси (их адреса
+    на уровне IP чужие, страну посетителя за ними здесь не узнать). Подсети уже схлопнуты, auto-merge не нужен."""
+    def gset(name, typ, items):
+        body = 'type %s; flags interval;' % typ
+        if items:
+            body += ' elements = { %s }' % ', '.join(str(i) for i in items)
+        return '    set %s { %s }' % (name, body)
+    lines = ['add table inet %s' % GEO_TABLE, 'delete table inet %s' % GEO_TABLE, 'table inet %s {' % GEO_TABLE,
+             _set('skip4', 'ipv4_addr', v4), _set('skip6', 'ipv6_addr', v6),
+             gset('geo4', 'ipv4_addr', geo4), gset('geo6', 'ipv6_addr', geo6),
+             '    chain input {', '        type filter hook input priority -5; policy accept;',
+             '        ct state new ip saddr @geo4 ip saddr != @skip4 counter drop',
+             '        ct state new ip6 saddr @geo6 ip6 saddr != @skip6 counter drop', '    }',
+             '    chain forward {', '        type filter hook forward priority -5; policy accept;',
+             '        ct state new ct status dnat ip saddr @geo4 ip saddr != @skip4 counter drop',
+             '        ct state new ct status dnat ip6 saddr @geo6 ip6 saddr != @skip6 counter drop', '    }', '}', '']
+    return '\n'.join(lines)
+
+
+def _nft_load(text, timeout):
+    fd, path = tempfile.mkstemp(prefix='csw-nft-', suffix='.nft')
+    try:
+        with os.fdopen(fd, 'w') as f:
+            f.write(text)
+        code, o, e = core.run(['nft', '-c', '-f', path], timeout)
+        if code != 0:
+            raise core.CsError(_('nftables не принял правила: %s', (e or o).strip()[-300:]))
+        code, o, e = core.run(['nft', '-f', path], timeout)
+        if code != 0:
+            raise core.CsError(_('nftables не применил правила: %s', (e or o).strip()[-300:]))
+    finally:
+        os.remove(path)
+
+
+def proxy_sources():
+    """Адреса прокси из настройки «настоящий IP»: Cloudflare и свои."""
+    import cs_nginx
+    cfg = cs_nginx.real_ip_settings()
+    return (list(cfg.get('cf_ranges') or cs_nginx.CF_RANGES) if cfg.get('cloudflare') else []) + list(cfg.get('proxies') or [])
+
+
 def dropped():
     """Сколько пакетов отброшено правилами с момента их последней сборки."""
-    code, out, __ = core.run(['nft', 'list', 'table', 'inet', TABLE], 20)
+    # -t: без элементов наборов, иначе вывод на десятки тысяч строк
+    code, out, __ = core.run(['nft', '-t', 'list', 'table', 'inet', TABLE], 20)
     if code != 0:
         return None
     return sum(int(x) for x in re.findall(r'counter packets (\d+)', out))
@@ -255,22 +293,23 @@ def needs_rebuild():
     return sorted(own_networks(out)) != state.get('nets')
 
 
-def table_exists():
-    code, __, __ = core.run(['nft', 'list', 'table', 'inet', TABLE], 20)
+def table_exists(table=TABLE):
+    code, __, __ = core.run(['nft', '-t', 'list', 'table', 'inet', table], 20)
     return code == 0
 
 
-def remove():
-    if table_exists():
-        core.run(['nft', 'delete', 'table', 'inet', TABLE], 20)
+def remove(table=None):
+    for t in ([table] if table else [TABLE, GEO_TABLE]):
+        if table_exists(t):
+            core.run(['nft', 'delete', 'table', 'inet', t], 20)
 
 
 def apply(ports=None, closed=None):
-    """Пересобирает таблицу по настройкам и текущему белому списку. Без портов таблицы нет."""
+    """Пересобирает таблицы по настройкам и текущему белому списку: порты и страны. Пустая таблица убирается."""
+    import cs_geo
     st = settings()
     ports = st['ports'] if ports is None else ports
     closed = st['closed'] if closed is None else closed
-    import cs_geo
     geo4, geo6 = cs_geo.ranges()
     if not ports and not closed and not geo4 and not geo6:
         remove()
@@ -278,28 +317,25 @@ def apply(ports=None, closed=None):
     allow = current_allowlist()
     degraded = allow is None
     if allow is None:
-        # белого списка нет совсем: критичные порты не трогаем, чтобы не закрыть их от админа
+        # белого списка нет совсем: критичные порты не трогаем, а страны не режем вовсе, чтобы не закрыть админа
         allow = []
         crit = critical_ports()
         ports = [p for p in ports if not any(port_range(p)[0] <= c <= port_range(p)[1] for c in crit)]
+        geo4, geo6 = [], []
     __, out, __ = core.run(['ip', '-o', 'addr', 'show'], 10)
     own = own_networks(out)
     state = {'nets': sorted(own), 'degraded': degraded}
     v4, v6 = allow_entries(allow, own)
-    int4, int6 = allow_entries([], own)
-    text = render(ports, v4, v6, closed, int4, int6, geo4, geo6)
-    fd, path = tempfile.mkstemp(prefix='csw-nft-', suffix='.nft')
-    try:
-        with os.fdopen(fd, 'w') as f:
-            f.write(text)
-        code, o, e = core.run(['nft', '-c', '-f', path], 30)
-        if code != 0:
-            raise core.CsError(_('nftables не принял правила: %s', (e or o).strip()[-300:]))
-        code, o, e = core.run(['nft', '-f', path], 30)
-        if code != 0:
-            raise core.CsError(_('nftables не применил правила: %s', (e or o).strip()[-300:]))
-    finally:
-        os.remove(path)
+    if ports or closed:
+        int4, int6 = allow_entries([], own)
+        _nft_load(render(ports, v4, v6, closed, int4, int6), 30)
+    else:
+        remove(TABLE)
+    if geo4 or geo6:
+        s4, s6 = allow_entries(allow + proxy_sources(), own)
+        _nft_load(render_geo(geo4, geo6, s4, s6), 180)
+    else:
+        remove(GEO_TABLE)
     try:
         core.write_json(STATE_FILE, state)
     except OSError:

@@ -27,6 +27,8 @@ ASN_DB = os.path.join(DATA, 'GeoLite2-ASN.mmdb')
 CACHE = os.path.join(core.DATA_DIR, 'geo-ranges.json')
 STATUS = os.path.join(core.DATA_DIR, 'geo-status.json')
 LIMIT = 60
+MAX_RANGES = 300000  # потолок схлопнутых подсетей: больше nft грузит слишком долго
+UNIT = 'crowdsec-waf-geo'
 COUNTRY_RE = re.compile(r'^[A-Z]{2}$')
 
 
@@ -64,10 +66,11 @@ def check(data):
 
 def available():
     try:
-        import maxminddb  # noqa: F401
+        import maxminddb
     except ImportError:
         return False
-    return os.path.exists(CITY_DB) and os.path.exists(ASN_DB)
+    # перебор базы (for net, rec in reader) есть не во всех версиях модуля
+    return hasattr(maxminddb.Reader, '__iter__') and os.path.exists(CITY_DB) and os.path.exists(ASN_DB)
 
 
 def _mtime(path):
@@ -91,10 +94,19 @@ def _load(path):
         return None
 
 
-def cached(cfg=None):
+def _same_choice(a, b):
+    return a.get('countries') == b.get('countries') and a.get('asns') == b.get('asns')
+
+
+def cached(cfg=None, fresh=True):
+    """Кеш под текущий выбор. fresh=False принимает и кеш от прошлой версии баз: пока идёт пересборка,
+    блокировка продолжает действовать по старым подсетям, а не пропадает."""
     cfg = settings() if cfg is None else cfg
     data = _load(CACHE)
-    if data and data.get('key') == key(cfg):
+    if not data:
+        return None
+    k = key(cfg)
+    if data.get('key') == k or (not fresh and _same_choice(data.get('key') or {}, k)):
         return data
     return None
 
@@ -104,7 +116,7 @@ def ranges(cfg=None):
     cfg = settings() if cfg is None else cfg
     if not (cfg['countries'] or cfg['asns']):
         return [], []
-    data = cached(cfg)
+    data = cached(cfg, fresh=False)
     if not data:
         return [], []
     return data['v4'], data['v6']
@@ -112,7 +124,11 @@ def ranges(cfg=None):
 
 def stale(cfg=None):
     cfg = settings() if cfg is None else cfg
-    return bool(cfg['countries'] or cfg['asns']) and available() and cached(cfg) is None
+    if not (cfg['countries'] or cfg['asns']) or not available() or cached(cfg) is not None:
+        return False
+    # та же ошибка на тех же базах: не перезапускаем сборку каждые 5 минут
+    st = status()
+    return not (st.get('error') and st.get('key') == key(cfg))
 
 
 def lookup(ip):
@@ -131,62 +147,105 @@ def lookup(ip):
     return out
 
 
+def _add(spans, net):
+    """Сеть как пара чисел [начало, конец]; соседние и вложенные сразу сливаются с последней.
+    База перебирается по порядку адресов, так что список растёт медленно и не держит объекты ip_network."""
+    lo, hi = int(net.network_address), int(net.broadcast_address)
+    if spans and lo <= spans[-1][1] + 1 and lo >= spans[-1][0]:
+        if hi > spans[-1][1]:
+            spans[-1][1] = hi
+    else:
+        spans.append([lo, hi])
+
+
+def _merge(spans, version):
+    """Окончательное слияние (порядок двух баз разный) и перевод в подсети CIDR."""
+    spans.sort()
+    out, cur = [], None
+    for lo, hi in spans:
+        if cur and lo <= cur[1] + 1:
+            cur[1] = max(cur[1], hi)
+        else:
+            if cur:
+                out.append(cur)
+            cur = [lo, hi]
+    if cur:
+        out.append(cur)
+    cls = ipaddress.IPv4Address if version == 4 else ipaddress.IPv6Address
+    nets = []
+    for lo, hi in out:
+        nets.extend(str(n) for n in ipaddress.summarize_address_range(cls(lo), cls(hi)))
+    return nets
+
+
 def build(cfg=None):
     """Перебирает базы и сохраняет схлопнутые подсети выбранных стран и ASN."""
     import maxminddb
     cfg = settings() if cfg is None else cfg
     k = key(cfg)
-    nets, orgs = [], {}
+    spans = {4: [], 6: []}
+    orgs = {}
     countries, asns = set(cfg['countries']), set(cfg['asns'])
     if asns:
         with maxminddb.open_database(ASN_DB) as r:
             for net, rec in r:
                 n = (rec or {}).get('autonomous_system_number')
                 if n in asns:
-                    nets.append(net)
+                    _add(spans[net.version], net)
                     orgs.setdefault(str(n), rec.get('autonomous_system_organization') or '')
     if countries:
         with maxminddb.open_database(CITY_DB) as r:
             for net, rec in r:
                 c = (((rec or {}).get('country') or {}).get('iso_code'))
                 if c in countries:
-                    nets.append(net)
-    v4 = [str(n) for n in ipaddress.collapse_addresses(n for n in nets if n.version == 4)]
-    v6 = [str(n) for n in ipaddress.collapse_addresses(n for n in nets if n.version == 6)]
+                    _add(spans[net.version], net)
+    v4, v6 = _merge(spans[4], 4), _merge(spans[6], 6)
+    if len(v4) + len(v6) > MAX_RANGES:
+        raise core.CsError(_('Слишком много подсетей (%d), выберите меньше стран', len(v4) + len(v6)))
     data = {'key': k, 'v4': v4, 'v6': v6, 'orgs': orgs, 'built': int(time.time())}
     core.write_json(CACHE, data)
     return data
 
 
+def running():
+    code, out, __ = core.run(['systemctl', 'is-active', UNIT], 10)
+    return out.strip() in ('active', 'activating')
+
+
 def status():
     st = _load(STATUS) or {}
-    if st.get('running') and time.time() - st.get('started', 0) > 900:
-        st['running'] = False  # сборка давно умерла, не держим окно в ожидании
+    st['running'] = running()
     return st
 
 
 def spawn_build():
-    """Сборка в фоне: окно не ждёт минуту, пока перебирается база городов."""
-    st = status()
-    if st.get('running'):
+    """Сборка отдельной службой systemd: процесс сторожа живёт секунды, и systemd убил бы её вместе с ним.
+    Имя службы одно, поэтому вторая сборка параллельно не запустится."""
+    if running():
         return
-    core.write_json(STATUS, {'running': True, 'started': int(time.time())})
     py = core.PANEL_PYTHON if os.path.exists(core.PANEL_PYTHON) else sys.executable
-    subprocess.Popen([py, os.path.join(HERE, 'cs_geo.py'), 'build'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+    core.run(['systemctl', 'reset-failed', UNIT], 10)
+    code, out, err = core.run(['systemd-run', '--unit', UNIT, '--collect', '--description', 'CrowdSec WAF: GeoLite2 subnets',
+                               py, os.path.join(HERE, 'cs_geo.py'), 'build'], 20)
+    if code != 0:
+        raise core.CsError(_('Не удалось запустить сборку подсетей: %s', (err or out).strip()[:200]))
 
 
 def run_build():
     import cs_restrict
     started = int(time.time())
-    try:
-        data = build()
-        cs_restrict.apply()
-        core.write_json(STATUS, {'running': False, 'started': started, 'finished': int(time.time()),
-                                 'v4': len(data['v4']), 'v6': len(data['v6'])})
-    except Exception as e:  # отчёт для окна: сборка идёт в отдельном процессе, иначе ошибку никто не увидит
-        core.write_json(STATUS, {'running': False, 'started': started, 'finished': int(time.time()), 'error': str(e)[:300]})
-        return 1
+    # выбор могли поменять, пока шла сборка: собираем, пока кеш не совпадёт с настройками
+    for __ in range(3):
+        cfg = settings()
+        try:
+            data = build(cfg)
+            cs_restrict.apply()
+            core.write_json(STATUS, {'started': started, 'finished': int(time.time()), 'v4': len(data['v4']), 'v6': len(data['v6'])})
+        except Exception as e:  # отчёт для окна: сборка идёт в отдельной службе, иначе ошибку никто не увидит
+            core.write_json(STATUS, {'started': started, 'finished': int(time.time()), 'error': str(e)[:300], 'key': key(cfg)})
+            return 1
+        if cached() is not None:
+            break
     return 0
 
 

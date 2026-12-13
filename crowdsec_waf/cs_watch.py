@@ -171,14 +171,18 @@ def restrict_check():
     # таблица нужна, только когда в ней есть что применять (подсети стран могут ещё собираться)
     if not (st['ports'] or st['closed'] or geo4 or geo6):
         return False
-    missing = not cs_restrict.table_exists()
+    def lost():
+        # без белого списка таблица стран намеренно не собирается: её отсутствие тогда не поломка
+        return ((st['ports'] or st['closed']) and not cs_restrict.table_exists()) or \
+            ((geo4 or geo6) and not cs_restrict.table_exists(cs_restrict.GEO_TABLE) and cs_restrict.current_allowlist() is not None)
+    missing = lost()
     try:
         if missing or cs_restrict.needs_rebuild():
             cs_restrict.apply()
-            missing = not cs_restrict.table_exists()
+            missing = lost()
     except core.CsError:
         pass
-    return missing
+    return bool(missing)
 
 
 def check(now=None):

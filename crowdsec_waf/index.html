@@ -299,6 +299,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       <button data-sub="exclusions">Исключения</button>
       <button data-sub="policy">Сроки и капча</button>
       <button data-sub="ports">Открытые порты</button>
+      <button data-sub="net">Сети</button>
     </div>
     <div class="csw-panes">
       <div class="csw-sub on" data-sub="sites">
@@ -346,6 +347,9 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       <div class="csw-sub" data-sub="ports">
         <div class="csw-note">Всё, что видно снаружи: кто слушает порт, на каком адресе, что разрешает ufw и куда ведут порты Docker. «Белый список» пускает только адреса из белого списка, внутренние сети и сам сервер. «Закрыт» пускает только внутренние сети и сам сервер. Остальные получают DROP ещё до ufw, и сканер не узнает, что на порту что-то есть.</div>
         <div id="csw-ports"><div class="csw-empty">Загрузка…</div></div>
+      </div>
+      <div class="csw-sub" data-sub="net">
+        <div id="csw-net"><div class="csw-empty">Загрузка…</div></div>
       </div>
       <div class="csw-sub" data-sub="policy">
         <div id="csw-policy"><div class="csw-empty">Загрузка…</div></div>
@@ -619,11 +623,12 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
 
   var EN = {
     'Заблокировать IP': 'Block IP',
+    'Сети': 'Networks',
     'сохранён ({h}), оставьте пустым, чтобы не менять': 'saved ({h}), leave empty to keep',
     'убрать': 'remove',
     'Можно вместо Telegram или вместе с ним. JSON уходит POST-запросом с полями title, host и text.': 'Instead of Telegram or together with it. JSON is sent as a POST request with the title, host and text fields.',
     'Страны и сети': 'Countries and networks',
-    'Новые соединения из выбранных стран и автономных систем (ASN) режутся на всех портах сервера, сайты тоже не откроются. Белый список и свои сети сервера не блокируются никогда. Страну определяет база GeoLite2, которую CrowdSec обновляет сам.': 'New connections from the selected countries and autonomous systems (ASN) are dropped on all server ports, sites will not open either. The allowlist and the server\'s own networks are never blocked. The country comes from the GeoLite2 database that CrowdSec keeps up to date.',
+    'Новые соединения из выбранных стран и автономных систем (ASN) режутся на всех портах сервера, сайты тоже не откроются. Белый список, свои сети сервера и прокси из раздела выше не блокируются никогда. Посетителей за Cloudflare по стране здесь не отличить: для них блокировка не действует. Страну определяет база GeoLite2, которую CrowdSec обновляет сам.': 'New connections from the selected countries and autonomous systems (ASN) are dropped on all server ports, sites will not open either. The allowlist, the server\'s own networks and the proxies from the section above are never blocked. Visitors behind Cloudflare cannot be told apart by country here, so the block does not apply to them. The country comes from the GeoLite2 database that CrowdSec keeps up to date.',
     'Нет баз GeoLite2 CrowdSec или модуля maxminddb': 'CrowdSec GeoLite2 databases or the maxminddb module are missing',
     'собираю подсети…': 'collecting subnets…',
     'ошибка: {e}': 'error: {e}',
@@ -1249,6 +1254,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
         if (sub === 'allow') loadAllow();
         if (sub === 'exclusions' || sub === 'policy') loadRules(sub);
         if (sub === 'ports') loadPorts();
+        if (sub === 'net') renderNet();
         break;
       case 'services':
         if (sub === 'overview') loadServices(); else { state.svcId = sub; loadService(); }
@@ -1945,6 +1951,19 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     $('#csw-decisions').html(html + '</tbody></table></div>');
   }
 
+  function renderNet() {
+    var html = '';
+    html += '<h4 style="margin:0 0 10px">' + esc(t('Сайты за Cloudflare и прокси')) + '</h4>';
+    html += '<div class="csw-note">' + esc(t('Если сайт работает через Cloudflare или свой прокси, nginx видит адрес прокси, и бан достаётся ему. Здесь nginx начинает брать настоящий адрес посетителя из заголовка, но только от перечисленных адресов прокси: подделать его напрямую нельзя.')) + '</div>';
+    html += '<div id="csw-realip"><div class="csw-empty">' + esc(t('Загрузка…')) + '</div></div>';
+    html += '<h4 style="margin:24px 0 10px">' + esc(t('Страны и сети')) + '</h4>';
+    html += '<div class="csw-note">' + esc(t('Новые соединения из выбранных стран и автономных систем (ASN) режутся на всех портах сервера, сайты тоже не откроются. Белый список, свои сети сервера и прокси из раздела выше не блокируются никогда. Посетителей за Cloudflare по стране здесь не отличить: для них блокировка не действует. Страну определяет база GeoLite2, которую CrowdSec обновляет сам.')) + '</div>';
+    html += '<div id="csw-geo"><div class="csw-empty">' + esc(t('Загрузка…')) + '</div></div>';
+    $('#csw-net').html(html);
+    loadRealIp();
+    loadGeo();
+  }
+
   // ---------------------------------------------------------------- настоящий IP за CDN
   function loadRealIp() {
     return api('real_ip_get', {}, true).then(function (res) { state.realip = res.data; renderRealIp(); }, function () {});
@@ -2280,12 +2299,6 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     html += '<h4 style="margin:24px 0 10px">' + esc(t('Ловушка для сканеров')) + '</h4>';
     html += '<div class="csw-note">' + esc(t('Бан с первого же запроса к .env, .git, ключам SSH и AWS, дампам SQL и копиям wp-config, без капчи. Живой посетитель туда не ходит. Работает по логам, поэтому ловит и запросы, на которые aaPanel сам отвечает 404 раньше баунсера.')) + '</div>';
     html += '<div style="margin-bottom:8px">' + sw('csw-trap', R.trap, '', esc(t('банить за поиск секретных файлов'))) + '</div>';
-    html += '<h4 style="margin:24px 0 10px">' + esc(t('Сайты за Cloudflare и прокси')) + '</h4>';
-    html += '<div class="csw-note">' + esc(t('Если сайт работает через Cloudflare или свой прокси, nginx видит адрес прокси, и бан достаётся ему. Здесь nginx начинает брать настоящий адрес посетителя из заголовка, но только от перечисленных адресов прокси: подделать его напрямую нельзя.')) + '</div>';
-    html += '<div id="csw-realip"><div class="csw-empty">' + esc(t('Загрузка…')) + '</div></div>';
-    html += '<h4 style="margin:24px 0 10px">' + esc(t('Страны и сети')) + '</h4>';
-    html += '<div class="csw-note">' + esc(t('Новые соединения из выбранных стран и автономных систем (ASN) режутся на всех портах сервера, сайты тоже не откроются. Белый список и свои сети сервера не блокируются никогда. Страну определяет база GeoLite2, которую CrowdSec обновляет сам.')) + '</div>';
-    html += '<div id="csw-geo"><div class="csw-empty">' + esc(t('Загрузка…')) + '</div></div>';
     html += '<h4 style="margin:24px 0 10px">' + esc(t('Капча вместо бана')) + '</h4>';
     html += '<div class="csw-note">' + esc(t('Атакующим по HTTP показывается капча, а не 403: живой человек, случайно попавший под правило, пройдёт. Кто не решает капчу и попадается больше трёх раз за сутки, получает обычный бан. Атаки на SSH и блокировки AppSec остаются банами.')) + '</div>';
     html += '<div class="csw-form">' +
@@ -2300,8 +2313,6 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       '<span class="hint">' + esc(t('Ключи выдаёт сам сервис капчи: в Cloudflare это раздел Turnstile, бесплатно.')) + '</span>' +
       '<span></span><span><button class="csw-btn main" data-act="captcha-save"' + (R.connected ? '' : ' disabled') + '>' + esc(t('Сохранить')) + '</button></span></div>';
     $('#csw-policy').html(html);
-    loadRealIp();
-    loadGeo();
   }
 
   function collectSteps() {

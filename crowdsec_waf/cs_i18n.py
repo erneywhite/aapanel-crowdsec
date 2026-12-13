@@ -193,6 +193,9 @@ EN = {
     '🌍 Страны: %s': '🌍 Countries: %s',
     '🧱 AppSec заблокировал: %d': '🧱 Blocked by AppSec: %d',
     # cs_services
+    'С Cloudflare и своими прокси вместе выберите X-Forwarded-For: его Cloudflare тоже передаёт, а CF-Connecting-IP через свой прокси можно подделать': 'With both Cloudflare and your own proxies choose X-Forwarded-For: Cloudflare sends it too, while CF-Connecting-IP can be forged through your own proxy',
+    'Слишком много подсетей (%d), выберите меньше стран': 'Too many subnets (%d), choose fewer countries',
+    'Не удалось запустить сборку подсетей: %s': 'Could not start collecting subnets: %s',
     'Уведомления не настроены': 'Notifications are not set up',
     'Адрес webhook должен начинаться с https:// или http://': 'The webhook address must start with https:// or http://',
     'Сообщение не доставлено: %s': 'The message was not delivered: %s',

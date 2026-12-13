@@ -414,11 +414,26 @@ class Geo(unittest.TestCase):
 
     def test_render(self):
         import cs_restrict as r
-        text = r.render([], ['127.0.0.0/8'], ['::1/128'], geo4=['203.0.113.0/24'], geo6=['2001:db8::/32'])
+        text = r.render_geo(['203.0.113.0/24'], ['2001:db8::/32'], ['127.0.0.0/8', '173.245.48.0/20'], ['::1/128'])
         self.assertIn('elements = { 203.0.113.0/24 }', text)
-        self.assertIn('ct state new ip saddr @geo4 ip saddr != @allow4 counter drop', text)
-        self.assertIn('ct state new ct status dnat ip6 saddr @geo6 ip6 saddr != @allow6 counter drop', text)
-        self.assertIn('set geo4 { type ipv4_addr; flags interval; auto-merge; }', r.render([22], [], []))
+        self.assertIn('ct state new ip saddr @geo4 ip saddr != @skip4 counter drop', text)
+        self.assertIn('ct state new ct status dnat ip6 saddr @geo6 ip6 saddr != @skip6 counter drop', text)
+        self.assertNotIn('geo', r.render([22], [], []))
+
+    def test_merge(self):
+        import ipaddress
+        import cs_geo
+        spans = []
+        for n in ('10.0.0.0/25', '10.0.0.128/25', '10.0.1.0/24', '10.0.0.64/26', '192.0.2.0/24'):
+            cs_geo._add(spans, ipaddress.ip_network(n))
+        self.assertEqual(len(spans), 2)
+        spans.append([int(ipaddress.ip_address('9.255.255.255')), int(ipaddress.ip_address('9.255.255.255'))])
+        self.assertEqual(cs_geo._merge(spans, 4), ['9.255.255.255/32', '10.0.0.0/23', '192.0.2.0/24'])
+
+    def test_cf_with_proxies(self):
+        with self.assertRaises(core.CsError):
+            nginx.check_real_ip({'cloudflare': True, 'proxies': ['10.0.0.5'], 'header': 'CF-Connecting-IP'})
+        self.assertEqual(nginx.check_real_ip({'cloudflare': True, 'proxies': ['10.0.0.5'], 'header': 'X-Forwarded-For'})['header'], 'X-Forwarded-For')
 
 
 class Webhook(unittest.TestCase):

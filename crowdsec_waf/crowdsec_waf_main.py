@@ -266,6 +266,8 @@ class crowdsec_waf_main:
         settings['real_ip'] = cfg
         nginx.apply({nginx.HTTP_CONF: nginx.render_http_conf(rules.captcha_settings(settings)['enabled'], real_ip=cfg)})
         core.save_settings(settings)
+        if restrict.wanted():
+            restrict.apply()  # адреса прокси — исключения в блокировке по странам
         on = cfg['cloudflare'] or cfg['proxies']
         return ok(msg=_('Настоящий IP берётся из заголовка %s', cfg['header'] if cfg['cloudflare'] or cfg['header'] != 'CF-Connecting-IP' else 'X-Forwarded-For') if on
                   else _('Настоящий IP за прокси не определяется'))
@@ -391,7 +393,7 @@ class crowdsec_waf_main:
     @guarded
     def geo_get(self, get):
         cfg = geo.settings()
-        data = geo.cached(cfg) or {}
+        data = geo.cached(cfg, fresh=False) or {}
         st = geo.status()
         mine = client_ip()
         me = geo.lookup(mine) if mine and geo.available() else {}
@@ -527,7 +529,7 @@ class crowdsec_waf_main:
         s['has_token'] = bool(s.pop('tg_token', ''))
         hook = s.pop('webhook', '')
         # сам адрес webhook — секрет (в нём ключ доступа), показываем только хост
-        s['webhook_host'] = hook.split('/')[2] if hook.count('/') >= 2 else ''
+        s['webhook_host'] = hook.split('/')[2].rsplit('@', 1)[-1] if hook.count('/') >= 2 else ''  # без логина и пароля
         st = watch.load_state()
         __, timer, __ = core.run(['systemctl', 'is-active', watch.UNIT + '.timer'], 10)
         return ok({'settings': s, 'last_check': st.get('last_check'), 'last_send': st.get('last_send'), 'timer': timer.strip()})
