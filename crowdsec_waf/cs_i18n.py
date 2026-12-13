@@ -195,6 +195,7 @@ EN = {
     '🌍 Страны: %s': '🌍 Countries: %s',
     '🧱 AppSec заблокировал: %d': '🧱 Blocked by AppSec: %d',
     # cs_services
+    'Метод доступен только через POST': 'This method is available over POST only',
     'Файл правил повреждён или не той версии': 'The rules file is damaged or from another version',
     'Баунсер в nginx не работает: без него забаненные попадут на сайты без проверки. Сначала подключите его на «Статусе».': 'The nginx bouncer is not working: without it banned addresses would reach the sites unchecked. Connect it on the Status tab first.',
     'Внимание: сайтов без защиты %d, на них забаненные попадут без проверки': 'Warning: %d sites are unprotected, banned addresses will reach them unchecked',

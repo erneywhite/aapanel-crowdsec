@@ -274,10 +274,12 @@ def ensure_crowdsec():
         # стоит, но не поднимается, потому что 8080 занят чужой программой: переносим LAPI и перезапускаем
         if core.service_state('crowdsec') != 'active' and not os.path.exists(LAPI_LOCAL):
             owner = core.port_owner(8080)
-            if owner is not None and 'crowdsec' not in owner:
+            if core.lapi_listen().endswith(':8080') and owner is not None and 'crowdsec' not in owner:
                 choose_lapi_port()
                 sync_lapi_credentials()
                 core.run(['systemctl', 'restart', 'crowdsec'], 120)
+                if core.service_state(firewall.SERVICE) == 'active':
+                    core.run(['systemctl', 'restart', firewall.SERVICE], 60)
         return
     ensure_repo()
     ensure_pin()
@@ -301,8 +303,10 @@ LAPI_CREDENTIALS = '/etc/crowdsec/local_api_credentials.yaml'
 def choose_lapi_port():
     """До установки CrowdSec: если 8080 уже занят (Tomcat, Java, Docker), Local API переносится на свободный
     порт через config.yaml.local, иначе CrowdSec просто не стартует."""
-    owner = core.port_owner(8080)
-    if os.path.exists(LAPI_LOCAL) or owner is None or 'crowdsec' in owner:
+    port = int(core.lapi_listen().rsplit(':', 1)[1])
+    owner = core.port_owner(port)
+    if os.path.exists(LAPI_LOCAL) or port != 8080 or owner is None or 'crowdsec' in owner:
+        # свой порт LAPI пользователь мог задать сам: тогда его настройку не трогаем
         return
     port = core.free_port(8081, 8100)
     if not port:
@@ -469,6 +473,9 @@ def setup():
     setup_traffic(settings)
     say(_('Включаю сторожа (таймер %s)', watch.UNIT))
     watch.ensure_timer()
+    # юнит правил портов мог устареть с прошлой версией (порядок старта после Docker): обновляем
+    if restrict.settings()['ports'] or restrict.settings()['closed']:
+        restrict.ensure_unit(True)
     say(_('Готово. Защиту сайтов включайте на вкладке «Сайты».'))
 
 

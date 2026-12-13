@@ -104,6 +104,22 @@ def _restart(unit):
     return core.service_state(unit) == 'active'
 
 
+def restrict_check():
+    """Таблица портов на месте и собрана с актуальными своими сетями и белым списком. True — таблицы нет."""
+    import cs_restrict
+    rst = cs_restrict.settings()
+    if not (rst['ports'] or rst['closed']):
+        return False
+    missing = not cs_restrict.table_exists()
+    try:
+        if missing or cs_restrict.needs_rebuild():
+            cs_restrict.apply()
+            missing = not cs_restrict.table_exists()
+    except core.CsError:
+        pass
+    return missing
+
+
 def check(now=None):
     """Один проход сторожа. Возвращает список отправленных сообщений (для лога и тестов)."""
     import cs_firewall
@@ -111,6 +127,8 @@ def check(now=None):
     now = int(now or time.time())
     s = settings()
     if not s['enabled']:
+        # правила портов держим в порядке всегда: это защита, а не уведомления
+        restrict_check()
         return []
     st = load_state()
     msgs = []
@@ -169,19 +187,7 @@ def check(now=None):
     import cs_restrict
     rst = cs_restrict.settings()
     if rst['ports'] or rst['closed']:
-        missing = not cs_restrict.table_exists()
-        if not missing:
-            try:
-                if cs_restrict.needs_rebuild():
-                    cs_restrict.apply()
-            except core.CsError:
-                pass
-        if missing:
-            try:
-                cs_restrict.apply()
-                missing = not cs_restrict.table_exists()
-            except core.CsError:
-                pass
+        missing = restrict_check()
         transition('restrict', missing, block('🔴', _('Правила портов пропали из nftables'), [_('Восстановить не удалось.')]),
                    block('🟢', _('Правила портов снова на месте')))
 

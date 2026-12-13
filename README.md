@@ -68,7 +68,7 @@ Sites are not protected until you turn them on. The plugin adds the server's own
 
 ## Requirements
 
-- aaPanel 8 on Debian or Ubuntu with systemd (tested on aaPanel 8.0.8, Ubuntu 24.04, nginx 1.31).
+- aaPanel 8 on Debian or Ubuntu with systemd (tested on aaPanel 8.0.8, Ubuntu 24.04, nginx 1.31). Service log checks expect rsyslog files (`/var/log/auth.log`, `/var/log/syslog`); on a journald-only system protection works, but the Services tab shows those logs as not read and the login journals stay empty.
 - nginx installed by aaPanel **with the Lua module**. On x86_64 aaPanel builds nginx with Lua by default. Check with:
 
   ```
@@ -100,7 +100,7 @@ The window follows the panel language (Russian or English) and theme.
 | `/www/server/panel/vhost/nginx/0.crowdsec_waf.conf` | http level: shared dict, `init_by_lua`, `init_worker_by_lua` |
 | `/www/server/panel/vhost/nginx/extension/<site>/crowdsec_waf.conf` | `access_by_lua` for a protected site and the `$csw_captcha_src` variable |
 | `/www/server/panel/vhost/nginx/<site>.conf` | only if the site has a `Content-Security-Policy` line: `$csw_captcha_src` is added to its `script-src` and `frame-src`, and removed when protection is turned off |
-| `/etc/crowdsec/profiles.yaml` | ban durations and captcha; the original is saved to the plugin data folder and restored on uninstall |
+| `/etc/crowdsec/profiles.yaml` | ban durations and captcha. The file is replaced as a whole, so your own profiles (for example notifications) stop working while the plugin manages it; the original is saved to the plugin data folder and restored on uninstall |
 | `/etc/crowdsec/parsers/s02-enrich/aapanel-exclusions.yaml`, `/etc/crowdsec/appsec-configs/aapanel-waf.yaml` | exclusions and AppSec rule modes (only while there is something to put there) |
 | `/etc/systemd/system/crowdsec-waf-traffic.{service,timer}` | traffic collector |
 | `/etc/systemd/system/crowdsec-waf-watchdog.{service,timer}` | watchdog and notifications |

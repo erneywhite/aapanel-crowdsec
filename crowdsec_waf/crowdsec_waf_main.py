@@ -55,9 +55,21 @@ def arg_bool(get, name):
     return str(arg(get, name, '')).lower() in ('1', 'true', 'on', 'yes')
 
 
+def http_method():
+    """Метод HTTP-запроса панели, '' вне запроса (вызов из консоли через public.run_plugin)."""
+    try:
+        from flask import request
+        return request.method or ''
+    except Exception:
+        return ''
+
+
 def guarded(fn):
-    """Ошибки CrowdSec и nginx показываем текстом, а не трейсбеком панели."""
+    """Ошибки CrowdSec и nginx показываем текстом, а не трейсбеком панели. Вызовы из окна идут только
+    POST-запросами; GET отклоняем, чтобы действие нельзя было запустить ссылкой или картинкой."""
     def wrapper(self, get):
+        if http_method() not in ('', 'POST'):
+            return err(_('Метод доступен только через POST'))
         try:
             return fn(self, get)
         except core.CsError as e:

@@ -292,6 +292,7 @@ def apply(ports=None, closed=None):
 
 def listening():
     """Порты, которые слушают не только loopback: номер, протокол, процессы, известное имя."""
+    crit = critical_ports()  # внутри sshd -T: считаем один раз, а не на каждый порт
     code, out, __ = core.run(['ss', '-ltnupH'], 20)
     ports = {}
     for line in out.splitlines():
@@ -317,7 +318,7 @@ def listening():
         name = 'aaPanel' if p == pp else KNOWN.get(p, '')
         docker = 'docker-proxy' in x['procs']
         out.append({'port': p, 'proto': sorted(x['proto']), 'procs': sorted(x['procs']), 'name': name,
-                    'binds': sorted(x['binds']), 'docker': docker, 'forbidden': p in FORBIDDEN, 'critical': p in critical_ports()})
+                    'binds': sorted(x['binds']), 'docker': docker, 'forbidden': p in FORBIDDEN, 'critical': p in crit})
     return out
 
 
@@ -365,6 +366,7 @@ def parse_docker(text):
 
 def overview():
     """Сводка открытых портов: сокеты, правила ufw и публикации Docker в одной таблице."""
+    crit = critical_ports()  # внутри sshd -T: считаем один раз, а не на каждый порт
     rows = {}
     for x in listening():
         rows[str(x['port'])] = dict(x, ufw=[], containers=[])
@@ -375,7 +377,7 @@ def overview():
         if r is None:
             r = rows[key] = {'port': key if lo != hi else lo, 'proto': sorted({u['proto'] for u in rules}), 'procs': [], 'name': KNOWN.get(lo, '') if lo == hi else range_name(lo, hi),
                              'binds': [], 'docker': False, 'forbidden': any(lo <= f <= hi for f in FORBIDDEN),
-                             'critical': any(lo <= c <= hi for c in critical_ports()), 'containers': []}
+                             'critical': any(lo <= c <= hi for c in crit), 'containers': []}
         r['ufw'] = rules
     code, dk, __ = core.run(['docker', 'ps', '--format', '{{.Names}}|{{.Ports}}'], 20)
     if code == 0:

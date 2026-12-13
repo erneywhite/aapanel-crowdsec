@@ -68,7 +68,7 @@
 
 ## Что нужно
 
-- aaPanel 8 на Debian или Ubuntu с systemd. Проверено на aaPanel 8.0.8, Ubuntu 24.04, nginx 1.31.
+- aaPanel 8 на Debian или Ubuntu с systemd. Проверено на aaPanel 8.0.8, Ubuntu 24.04, nginx 1.31. Проверки логов служб рассчитаны на файлы rsyslog (`/var/log/auth.log`, `/var/log/syslog`); на системе только с journald защита работает, но вкладка «Службы» покажет эти логи как непрочитанные, а журналы входов будут пустыми.
 - nginx, установленный через aaPanel, **с модулем Lua**. На x86_64 aaPanel собирает nginx с Lua по умолчанию. Проверить можно так:
 
   ```
@@ -100,7 +100,7 @@
 | `/www/server/panel/vhost/nginx/0.crowdsec_waf.conf` | уровень http: shared dict, `init_by_lua`, `init_worker_by_lua` |
 | `/www/server/panel/vhost/nginx/extension/<сайт>/crowdsec_waf.conf` | `access_by_lua` для защищённого сайта и переменная `$csw_captcha_src` |
 | `/www/server/panel/vhost/nginx/<сайт>.conf` | только если у сайта есть строка `Content-Security-Policy`: в её `script-src` и `frame-src` добавляется `$csw_captcha_src`, при снятии защиты она убирается |
-| `/etc/crowdsec/profiles.yaml` | сроки банов и капча; оригинал сохраняется в папку данных плагина и возвращается при удалении |
+| `/etc/crowdsec/profiles.yaml` | сроки банов и капча. Файл заменяется целиком, поэтому свои профили (например, уведомления), пока им управляет плагин, не работают; оригинал сохраняется в папку данных плагина и возвращается при удалении |
 | `/etc/crowdsec/parsers/s02-enrich/aapanel-exclusions.yaml`, `/etc/crowdsec/appsec-configs/aapanel-waf.yaml` | исключения и режимы правил AppSec (файлы есть, только пока в них что-то настроено) |
 | `/etc/systemd/system/crowdsec-waf-traffic.{service,timer}` | сборщик статистики трафика |
 | `/etc/systemd/system/crowdsec-waf-watchdog.{service,timer}` | сторож и уведомления |
