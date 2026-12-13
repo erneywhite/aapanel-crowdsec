@@ -95,6 +95,37 @@ def render_trap():
     ])
 
 
+REPEAT_FILE = '/etc/crowdsec/scenarios/aapanel-appsec-repeat.yaml'
+REPEAT_NAME = 'aapanel/appsec-repeat'
+
+
+def render_appsec_repeat():
+    """Бан за повторные отказы AppSec. crowdsecurity/appsec-vpatch банит только за два РАЗНЫХ правила
+    за минуту (distinct rule_name), и сканер, который долбит одну уязвимость, не банится никогда.
+    Здесь правило любое: третий отказ за ~10 минут (ёмкость 2, утечка раз в 5 минут) даёт бан."""
+    return '\n'.join([
+        MARK,
+        'type: leaky',
+        'name: ' + REPEAT_NAME,
+        'description: "Repeated requests blocked by AppSec, even by the same rule"',
+        "filter: \"evt.Meta.log_type == 'appsec-block' && evt.Meta.rule_name not startsWith 'native_rule'\"",
+        'groupby: evt.Meta.source_ip',
+        'capacity: 2',
+        'leakspeed: 5m',
+        'blackhole: 5m',
+        'labels:',
+        '  service: http',
+        '  remediation: true',
+        '  confidence: 3',
+        '  spoofable: 0',
+        '  classification:',
+        '    - attack.T1190',
+        '  behavior: "http:exploit"',
+        '  label: "Repeated AppSec blocks (aaPanel)"',
+        '',
+    ])
+
+
 def bans_settings(settings):
     b = dict(DEFAULT_BANS)
     b.update(settings.get('bans') or {})
@@ -521,8 +552,10 @@ def build_changes(settings, maps=None):
     })
     if settings.get('appsec'):
         changes[APPSEC_ACQUIS] = appsec_acquis_text(settings.get('crs'), appsec_conf is not None)
+        changes[REPEAT_FILE] = render_appsec_repeat()
     else:
         changes[APPSEC_ACQUIS] = None
+        changes[REPEAT_FILE] = None
     return changes
 
 

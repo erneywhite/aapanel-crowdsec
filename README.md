@@ -14,7 +14,7 @@ A free WAF plugin for [aaPanel](https://www.aapanel.com/) built on [CrowdSec](ht
 
 - **Installs CrowdSec** from the official packagecloud repository; if port 8080 or 7422 is already taken, the Local API or AppSec moves to a free port. The repository key is checked against a pinned fingerprint (`6A89E3C2303A901A889971D3376ED5326E93CD0C`) before apt trusts it, and an apt pin keeps the Ubuntu ESM build (1.4.6, no AppSec) from winning.
 - **Blocks at the nginx level** with [lua-cs-bouncer](https://github.com/crowdsecurity/lua-cs-bouncer) in stream mode: decisions are pulled into nginx memory every 10 seconds, requests never wait for the Local API. Protection is turned on per site, or for all sites with one button.
-- **AppSec** checks the request itself: virtual patches for known CVEs and generic rules block an attack on the first request. OWASP CRS can be added in out-of-band mode (alerts only), because it is noisy on WordPress and admin panels.
+- **AppSec** checks the request itself: virtual patches for known CVEs and generic rules block an attack on the first request. The address is banned after its third blocked request within about 10 minutes, even when it keeps hitting the same rule (the stock `appsec-vpatch` scenario bans only for two different rules). OWASP CRS can be added in out-of-band mode (alerts only), because it is noisy on WordPress and admin panels.
 - **Custom AppSec rules** written in the window: zone (path, parameters, body, a header, method, uploaded file name), match (contains, starts or ends with, equals, regex, libinjection SQLi or XSS), block or observe.
 - **Scanner trap**: a log scenario bans an address on its first request for `.env`, `.git`, SSH and AWS keys, SQL dumps or `wp-config` copies. aaPanel answers many of these paths with its own `return 404` before the bouncer runs, so AppSec never sees them; the trap reads the logs and catches them anyway. On by default.
 - **Ban durations**: a default length and progressive bans for repeat offenders (for example 4 h → 1 day → 1 week).
@@ -111,6 +111,7 @@ The window follows the panel language (Russian or English) and theme.
 | `/etc/systemd/system/crowdsec-waf-restrict.service`, nftables table `inet csw_restrict` | port access rules and blocks by country and ASN (only if you set them) |
 | `/etc/logrotate.d/aapanel-messages` | weekly rotation of `/var/log/messages`, only if rsyslog writes it and nothing rotated it; stays after removal |
 | `/etc/crowdsec/scenarios/aapanel-svc-*.yaml` | ban conditions of services (only if you set one) |
+| `/etc/crowdsec/scenarios/aapanel-appsec-repeat.yaml` | ban after repeated AppSec blocks (while AppSec is on) |
 | `/etc/crowdsec/scenarios/aapanel-trap.yaml` | scanner trap (while it is on) |
 | `/etc/crowdsec/acquis.d/setup.*.yaml` | files from `cscli setup`: duplicate sources and paths that do not exist are removed from them; a backup of the originals goes to the plugin data folder |
 | `/etc/crowdsec/acquis.d/aapanel-pgsql.yaml` | PostgreSQL logs in `/www/server/pgsql/logs` |

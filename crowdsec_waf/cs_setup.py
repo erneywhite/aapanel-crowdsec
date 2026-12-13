@@ -573,6 +573,7 @@ def uninstall():
             changes[path] = None
         # ловушка и свои правила AppSec: без плагина их нечем выключить, а ловушка продолжала бы банить
         changes[rules.TRAP_FILE] = None
+        changes[rules.REPEAT_FILE] = None
         for path in glob.glob(os.path.join(rules.CUSTOM_DIR, rules.CUSTOM_PREFIX + '*.yaml')):
             changes[path] = None
         if os.path.exists(rules.PROFILES_ORIGINAL):

@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'crowdsec_waf'))
@@ -206,3 +207,23 @@ class Trap(unittest.TestCase):
         self.assertIn("matches '(^|/)\\\\.(env", text)
         self.assertTrue(rules.trap_enabled({}))
         self.assertFalse(rules.trap_enabled({'trap': False}))
+
+
+class AppsecRepeat(unittest.TestCase):
+
+    def test_scenario(self):
+        text = rules.render_appsec_repeat()
+        self.assertIn('name: aapanel/appsec-repeat', text)
+        self.assertIn('capacity: 2', text)
+        self.assertNotIn('distinct', text)
+        self.assertIn("evt.Meta.log_type == 'appsec-block'", text)
+
+    def test_follows_appsec(self):
+        with mock.patch.object(rules, 'render_parser', return_value=''), mock.patch.object(rules, 'render_profiles', return_value=''):
+            try:
+                on = rules.build_changes({'appsec': True})
+                off = rules.build_changes({'appsec': False})
+            except Exception as e:  # build_changes трогает окружение сервера: тогда проверяем только сценарий
+                self.skipTest(str(e))
+        self.assertIsNotNone(on[rules.REPEAT_FILE])
+        self.assertIsNone(off[rules.REPEAT_FILE])
