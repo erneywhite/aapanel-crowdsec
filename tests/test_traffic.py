@@ -204,3 +204,14 @@ class Templates(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class DecisionIndex(unittest.TestCase):
+
+    def test_index_has(self):
+        import ipaddress
+        idx = ({'203.0.113.5'}, [ipaddress.ip_network('198.51.100.0/24')])
+        self.assertTrue(tr.index_has(idx, '203.0.113.5'))
+        self.assertTrue(tr.index_has(idx, '198.51.100.77'))
+        self.assertFalse(tr.index_has(idx, '192.0.2.1'))
+        self.assertFalse(tr.index_has(idx, '2001:db8::1'))

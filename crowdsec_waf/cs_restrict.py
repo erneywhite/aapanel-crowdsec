@@ -6,9 +6,10 @@
 Таблица пересобирается целиком при каждом изменении (nft -f, атомарно, с проверкой nft -c) и
 восстанавливается при загрузке службой crowdsec-waf-restrict.
 
-Порты Docker (docker-proxy) так не закрыть: Docker пропускает их через forward, мимо input.
+Порты Docker идут через forward, мимо input: их закрывает отдельная цепочка forward по исходному порту из conntrack.
 """
 import ipaddress
+import json
 import os
 import re
 import sys
@@ -25,8 +26,11 @@ TABLE = 'csw_restrict'
 UNIT = 'crowdsec-waf-restrict'
 UNIT_DIR = '/etc/systemd/system'
 PANEL_PORT_FILE = '/www/server/panel/data/port.pl'
-ALWAYS4 = ['127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10']
-ALWAYS6 = ['::1/128', 'fc00::/7', 'fe80::/10']
+# Всегда пропускаем только loopback и link-local. Частные сети берутся из своих интерфейсов (Docker, VPN,
+# локальная сеть сервера), а не все подряд: у части хостеров приватная сеть общая с чужими серверами.
+ALWAYS4 = ['127.0.0.0/8']
+ALWAYS6 = ['::1/128', 'fe80::/10']
+ALLOW_CACHE = os.path.join(core.DATA_DIR, 'restrict-allowlist.json')
 # порты сайтов закрывать здесь нельзя: так пропадут все сайты; для них есть защита по сайтам
 FORBIDDEN = {80, 443}
 
@@ -81,8 +85,13 @@ def panel_port():
 
 
 def critical_ports():
-    """Закрыв их не с того адреса, можно потерять доступ к серверу."""
-    ports = {22}
+    """Закрыв их не с того адреса, можно потерять доступ к серверу: SSH (его настоящие порты) и панель."""
+    try:
+        import cs_services
+        ports = set(cs_services.ssh_ports())
+    except Exception:
+        ports = {22}
+    ports.add(22)
     p = panel_port()
     if p:
         ports.add(p)
@@ -122,6 +131,44 @@ def covered(ip, entries):
     return False
 
 
+def own_networks(ip_output):
+    """Свои адреса из `ip -o addr show`: частные сети интерфейсов целиком (Docker, VPN, локалка),
+    публичные адреса по одному, без соседей по подсети хостера."""
+    out = []
+    for line in ip_output.splitlines():
+        parts = line.split()
+        for fam in ('inet', 'inet6'):
+            if fam in parts:
+                try:
+                    iface = ipaddress.ip_interface(parts[parts.index(fam) + 1])
+                except (IndexError, ValueError):
+                    continue
+                net = str(iface.ip) + ('/32' if iface.version == 4 else '/128') if iface.ip.is_global else str(iface.network)
+                if net not in out:
+                    out.append(net)
+    return out
+
+
+def current_allowlist():
+    """Белый список для правил портов. Если cscli не ответил (CrowdSec ещё не поднялся после перезагрузки),
+    берём последний удачно прочитанный, а не пустой: пустой закрыл бы SSH и панель от самого админа.
+    None — списка нет ни свежего, ни сохранённого."""
+    items = core.allowlist_items() if core.installed() else None
+    if items is not None:
+        values = [i['value'] for i in items]
+        try:
+            core.write_json(ALLOW_CACHE, values)
+        except OSError:
+            pass
+        return values
+    try:
+        with open(ALLOW_CACHE, encoding='utf-8') as f:
+            data = json.load(f)
+        return data if isinstance(data, list) else None
+    except (OSError, ValueError):
+        return None
+
+
 def allow_entries(allowlist, own):
     v4, v6 = list(ALWAYS4), list(ALWAYS6)
     for e in list(allowlist) + list(own):
@@ -155,16 +202,18 @@ def render(ports, v4, v6, closed=(), int4=None, int6=None):
              '    chain input {', '        type filter hook input priority -5; policy accept;']
     for setname, a4, a6 in (('closed', 'int4', 'int6'), ('ports', 'allow4', 'allow6')):
         for proto in ('tcp', 'udp'):
-            lines.append('        %s dport @%s ip saddr != @%s counter drop' % (proto, setname, a4))
-            lines.append('        %s dport @%s ip6 saddr != @%s counter drop' % (proto, setname, a6))
+            # только новые соединения: ответы на исходящие соединения сервера приходят на эфемерные порты,
+            # и закрытый диапазон (пассивный FTP) иначе резал бы apt, DNS и прочее
+            lines.append('        ct state new %s dport @%s ip saddr != @%s counter drop' % (proto, setname, a4))
+            lines.append('        ct state new %s dport @%s ip6 saddr != @%s counter drop' % (proto, setname, a6))
     lines.append('    }')
     # Порты Docker идут мимо input: Docker делает DNAT в адрес контейнера, и пакет проходит через forward.
     # Исходный порт остаётся в conntrack (ct original proto-dst). Ответы контейнера приходят с его
     # внутреннего адреса, который в наборах разрешённых, поэтому режутся только чужие входящие.
     lines += ['    chain forward {', '        type filter hook forward priority -5; policy accept;']
     for setname, a4, a6 in (('closed', 'int4', 'int6'), ('ports', 'allow4', 'allow6')):
-        lines.append('        meta l4proto { tcp, udp } ct status dnat ct original proto-dst @%s ip saddr != @%s counter drop' % (setname, a4))
-        lines.append('        meta l4proto { tcp, udp } ct status dnat ct original proto-dst @%s ip6 saddr != @%s counter drop' % (setname, a6))
+        lines.append('        ct state new meta l4proto { tcp, udp } ct status dnat ct original proto-dst @%s ip saddr != @%s counter drop' % (setname, a4))
+        lines.append('        ct state new meta l4proto { tcp, udp } ct status dnat ct original proto-dst @%s ip6 saddr != @%s counter drop' % (setname, a6))
     lines += ['    }', '}', '']
     return '\n'.join(lines)
 
@@ -195,9 +244,14 @@ def apply(ports=None, closed=None):
     if not ports and not closed:
         remove()
         return
-    allow = [i['value'] for i in core.allowlist_items() or []] if core.installed() else []
-    __, out, __ = core.run(['ip', '-o', 'addr', 'show', 'scope', 'global'], 10)
-    own = core.public_addresses(out)
+    allow = current_allowlist()
+    if allow is None:
+        # белого списка нет совсем: критичные порты не трогаем, чтобы не закрыть их от админа
+        allow = []
+        crit = critical_ports()
+        ports = [p for p in ports if not any(port_range(p)[0] <= c <= port_range(p)[1] for c in crit)]
+    __, out, __ = core.run(['ip', '-o', 'addr', 'show'], 10)
+    own = own_networks(out)
     v4, v6 = allow_entries(allow, own)
     int4, int6 = allow_entries([], own)
     text = render(ports, v4, v6, closed, int4, int6)

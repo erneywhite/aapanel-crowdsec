@@ -208,7 +208,19 @@ def set_web_page(on, forward):
         # свои таблицы убираем: баунсер без set-only создаст свои при старте
         for fam, table in TABLES:
             core.run(['nft', 'delete', 'table', fam, table], 20)
-    restart()
+    try:
+        restart()
+    except core.CsError:
+        if on:
+            # не поднялся в новом режиме: возвращаем обычный, чтобы сервер не остался без firewall-баунсера
+            if os.path.exists(DROPIN):
+                os.remove(DROPIN)
+            core.write_atomic(CONFIG, set_only(core.read(CONFIG), False), 0o600)
+            core.run(['systemctl', 'daemon-reload'], 60)
+            for fam, table in TABLES:
+                core.run(['nft', 'delete', 'table', fam, table], 20)
+            core.run(['systemctl', 'restart', SERVICE], 60)
+        raise
 
 
 def restart():

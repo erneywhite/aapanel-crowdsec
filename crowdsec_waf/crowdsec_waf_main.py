@@ -94,7 +94,7 @@ class crowdsec_waf_main:
             'nginx': nginx.lua_status(),
             'connected': os.path.exists(nginx.HTTP_CONF),
             'init_state': nginx.init_state(),
-            'settings': core.load_settings(),
+            'settings': core.public_settings(),
             'job': None,
             'my_ip': client_ip(),
         }
@@ -104,7 +104,7 @@ class crowdsec_waf_main:
         if data['service'] == 'active':
             data['lapi'] = core.lapi_ok()
             data['bouncer'] = self._bouncer_info()
-            data['appsec_listen'] = self._port_open(7422)
+            data['appsec_listen'] = self._port_open(int(core.appsec_listen().rsplit(':', 1)[1]))
             try:
                 data['decision_counts'] = core.decision_counts(
                     core.cscli_json(['metrics', 'show', 'decisions'], 30))
@@ -233,14 +233,25 @@ class crowdsec_waf_main:
         if not firewall.installed() or core.service_state(firewall.SERVICE) != 'active':
             return err(_('Сначала включите firewall-баунсер'))
         on = arg_bool(get, 'enabled')
+        unprotected = 0
+        if on:
+            # 80 и 443 открываются забаненным, а встречать их должен баунсер в nginx: без него они попали бы
+            # на сайты без всякой проверки
+            init = nginx.init_state()
+            if not os.path.exists(nginx.HTTP_CONF) or not init or not init.get('ok'):
+                return err(_('Баунсер в nginx не работает: без него забаненные попадут на сайты без проверки. Сначала подключите его на «Статусе».'))
+            unprotected = len([s for s in nginx.list_sites() if not s['protected']])
         settings = core.load_settings()
         fw = dict(settings.get('firewall') or {})
         firewall.set_web_page(on, bool(fw.get('forward')))
         fw['web_page'] = on
         settings['firewall'] = fw
         core.save_settings(settings)
-        return ok(msg=_('Забаненные увидят страницу блокировки на сайтах; остальные порты закрыты для них как раньше') if on
-                  else _('Забаненные отрезаны на всех портах, страница блокировки не показывается'))
+        msg = _('Забаненные увидят страницу блокировки на сайтах; остальные порты закрыты для них как раньше') if on \
+            else _('Забаненные отрезаны на всех портах, страница блокировки не показывается')
+        if unprotected:
+            msg += ' · ' + _('Внимание: сайтов без защиты %d, на них забаненные попадут без проверки', unprotected)
+        return ok(msg=msg)
 
     @guarded
     def firewall_set(self, get):
@@ -256,8 +267,8 @@ class crowdsec_waf_main:
         if on:
             mine = client_ip()
             if mine:
-                have = {i['value'] for i in core.allowlist_items() or []}
-                if mine not in have:
+                have = [i['value'] for i in core.allowlist_items() or []]
+                if not restrict.covered(mine, have):
                     core.ensure_allowlist()
                     core.cscli(['allowlists', 'add', core.ALLOWLIST, mine, '-d', 'admin (firewall)'])
             firewall.enable(True)
@@ -543,7 +554,7 @@ class crowdsec_waf_main:
         duration = core.check_duration(arg(get, 'duration', '4h'))
         reason = core.check_text(arg(get, 'reason', '')) or 'manual ban from aaPanel'
         mine = client_ip()
-        if mine and scope == 'ip' and value == mine:
+        if mine and restrict.covered(mine, [value]):
             return err(_('Это ваш текущий IP: так вы закроете себе доступ к сайтам'))
         flag = '-i' if scope == 'ip' else '-r'
         core.cscli(['decisions', 'add', flag, value, '-d', duration, '-R', reason, '-t', 'ban'])
@@ -686,7 +697,7 @@ class crowdsec_waf_main:
             # и баунсер вместо неё молча выдаёт бан
             nginx.deploy_lua(core.PLUGIN_DIR)
             conf = nginx.bouncer_conf()
-            appsec_url = nginx.APPSEC_URL if settings.get('appsec') else ''
+            appsec_url = nginx.appsec_url() if settings.get('appsec') else ''
             core.write_atomic(nginx.BOUNCER_CONF, nginx.render_bouncer_conf(conf.get('API_KEY', ''), appsec_url,
                                                                             settings['captcha']), 0o600)
             nginx.apply({nginx.HTTP_CONF: nginx.render_http_conf(settings['captcha']['enabled'])})
@@ -769,7 +780,11 @@ class crowdsec_waf_main:
     def rules_import(self, get):
         settings = core.load_settings()
         logs, domains = rules.site_maps()
-        new, sim, allow = rules.import_rules(settings, self._json_arg(get, 'data'), set(domains))
+        try:
+            new, sim, allow = rules.import_rules(settings, self._json_arg(get, 'data'), set(domains))
+        except (TypeError, AttributeError, ValueError, KeyError):
+            # кривой файл (не тот тип в поле): понятная ошибка вместо трейсбека панели
+            return err(_('Файл правил повреждён или не той версии'))
         self._apply_rules(new)
         # режим «наблюдать» сценариев: ровно как в файле
         if sim is not None:
@@ -791,7 +806,7 @@ class crowdsec_waf_main:
                 added += 1
         if os.path.exists(nginx.HTTP_CONF):
             conf = nginx.bouncer_conf()
-            appsec_url = nginx.APPSEC_URL if new.get('appsec') else ''
+            appsec_url = nginx.appsec_url() if new.get('appsec') else ''
             core.write_atomic(nginx.BOUNCER_CONF, nginx.render_bouncer_conf(
                 conf.get('API_KEY', ''), appsec_url, rules.captcha_settings(new)), 0o600)
             nginx.deploy_lua(core.PLUGIN_DIR)
@@ -924,7 +939,7 @@ class crowdsec_waf_main:
     @guarded
     def logs_info(self, get):
         data = traffic.logs_overview()
-        data['settings'] = core.load_settings()
+        data['settings'] = core.public_settings()
         return ok(data)
 
     @guarded

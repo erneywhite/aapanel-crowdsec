@@ -27,6 +27,8 @@ class Logins(unittest.TestCase):
         x = self.p('ssh', '2026-12-11T22:45:48+02:00 h sshd[1]: Connection closed by authenticating user root 2001:db8::5 port 4 [preauth]')
         self.assertEqual((x['ok'], x['user'], x['ip']), (False, 'root', '2001:db8::5'))
         self.assertIsNone(self.p('ssh', 'Dec 11 22:45:48 h sshd[1]: Received disconnect from 203.0.113.5'))
+        x = self.p('ssh', '2026-12-11T22:45:48+02:00 h sshd-session[77]: Failed password for admin from 203.0.113.5 port 4 ssh2')
+        self.assertEqual((x['ok'], x['user']), (False, 'admin'))
 
     def test_ftp_mail_mysql(self):
         x = self.p('ftp', '2026-12-06T15:25:40.526330+02:00 h pure-ftpd: (?@203.0.113.9) [WARNING] Authentication failed for user [anonymous]')

@@ -91,6 +91,20 @@ def tail(path, max_bytes=64 * 1024, lines=300):
 
 # ---------------------------------------------------------------- настройки
 
+SECRET_KEYS = {'tg_token', 'secret_key', 'api_key', 'password'}
+
+
+def public_settings(settings=None):
+    """Настройки для окна: без токенов и секретов. Окну они не нужны, а ответ панели видно в браузере."""
+    def clean(v):
+        if isinstance(v, dict):
+            return {k: clean(x) for k, x in v.items() if k not in SECRET_KEYS}
+        if isinstance(v, list):
+            return [clean(x) for x in v]
+        return v
+    return clean(load_settings() if settings is None else settings)
+
+
 def load_settings():
     data = dict(DEFAULT_SETTINGS)
     try:
@@ -101,6 +115,9 @@ def load_settings():
 
 
 def save_settings(data):
+    # shortcut: запись атомарная, но без блокировки «прочитал-изменил-записал»: если окно и фоновая задача
+    # сохраняют настройки в одну секунду, одно изменение может потеряться. Переделать на update_settings(fn)
+    # с fcntl.flock, если такие гонки начнут встречаться
     os.makedirs(DATA_DIR, mode=0o700, exist_ok=True)
     write_json(SETTINGS_FILE, data)
 
@@ -128,8 +145,57 @@ def version():
 
 
 def service_state(unit):
+    """active / inactive / failed / ... или absent, если такой службы на сервере нет вовсе
+    (systemctl is-active отвечает на неё inactive, и тогда не отличить «выключена» от «нет»)."""
     __, out, __ = run(['systemctl', 'is-active', unit], timeout=10)
-    return out.strip() or 'unknown'
+    state = out.strip() or 'unknown'
+    if state == 'inactive':
+        __, load, __ = run(['systemctl', 'show', '-p', 'LoadState', '--value', unit], timeout=10)
+        if load.strip() == 'not-found':
+            return 'absent'
+    return state
+
+
+# ---------------------------------------------------------------- адреса Local API и AppSec
+
+CROWDSEC_CONFIGS = ('/etc/crowdsec/config.yaml.local', '/etc/crowdsec/config.yaml')
+LAPI_DEFAULT = '127.0.0.1:8080'
+APPSEC_DEFAULT = '127.0.0.1:7422'
+
+
+def lapi_listen(texts=None):
+    """Адрес Local API из config.yaml(.local): listen_uri. На серверах aaPanel 8080 часто занят,
+    тогда плагин при установке переносит LAPI на свободный порт."""
+    texts = [read(p) for p in CROWDSEC_CONFIGS] if texts is None else texts
+    for text in texts:
+        m = re.search(r'^\s+listen_uri:\s*["\']?([0-9A-Za-z.\[\]:-]+:\d+)', text or '', re.M)
+        if m:
+            return m.group(1)
+    return LAPI_DEFAULT
+
+
+def lapi_url():
+    return 'http://' + lapi_listen()
+
+
+def appsec_listen():
+    return load_settings().get('appsec_listen') or APPSEC_DEFAULT
+
+
+def port_owner(port):
+    """Кто слушает TCP-порт на сервере: имя процесса, '' если неизвестно, None если никто."""
+    code, out, __ = run(['ss', '-ltnpH', 'sport = :%d' % int(port)], 10)
+    if code != 0 or not out.strip():
+        return None
+    m = re.search(r'\("([^"]+)"', out)
+    return m.group(1) if m else ''
+
+
+def free_port(start, stop):
+    for p in range(start, stop):
+        if port_owner(p) is None:
+            return p
+    return None
 
 
 def cscli(args, timeout=60):

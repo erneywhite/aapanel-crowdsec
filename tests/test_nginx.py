@@ -51,7 +51,7 @@ class Templates(unittest.TestCase):
         self.assertEqual(text.count('{'), text.count('}'))
 
     def test_bouncer_conf_roundtrip(self):
-        conf = nginx.parse_bouncer_conf(nginx.render_bouncer_conf('KEY123', nginx.APPSEC_URL))
+        conf = nginx.parse_bouncer_conf(nginx.render_bouncer_conf('KEY123', 'http://127.0.0.1:7422'))
         self.assertEqual(conf['API_KEY'], 'KEY123')
         self.assertEqual(conf['APPSEC_URL'], 'http://127.0.0.1:7422')
         self.assertEqual(conf['MODE'], 'stream')
@@ -281,3 +281,57 @@ class CaptchaCsp(unittest.TestCase):
 
     def test_site_conf_declares_var(self):
         self.assertIn('set $csw_captcha_src "";', nginx.render_site_conf(True))
+
+    def test_no_default_src(self):
+        conf = 'server {\n    add_header Content-Security-Policy "upgrade-insecure-requests; frame-ancestors \'self\'" always;\n}\n'
+        self.assertEqual(nginx.csp_patch(conf, True), conf)
+        conf2 = 'server {\n    add_header Content-Security-Policy "script-src \'self\' https://cdn.example.com" always;\n}\n'
+        on = nginx.csp_patch(conf2, True)
+        self.assertIn("script-src 'self' https://cdn.example.com $csw_captcha_src", on)
+        self.assertNotIn('frame-src', on)
+
+
+class RestrictSafety(unittest.TestCase):
+
+    def test_ct_state_new(self):
+        import cs_restrict as r
+        text = r.render([887], ['127.0.0.0/8'], ['::1/128'], [21], ['127.0.0.0/8'], ['::1/128'])
+        drops = [l for l in text.splitlines() if 'drop' in l]
+        self.assertTrue(drops)
+        self.assertTrue(all('ct state new' in l for l in drops))
+
+    def test_own_networks(self):
+        import cs_restrict as r
+        out = ('1: lo    inet 127.0.0.1/8 scope host lo\n'
+               '2: eth0    inet 93.184.216.34/22 brd 93.184.219.255 scope global eth0\n'
+               '3: docker0    inet 172.17.0.1/16 scope global docker0\n'
+               '4: wg0    inet 10.100.10.1/24 scope global wg0\n'
+               '2: eth0    inet6 2001:db8::5/64 scope global\n')
+        nets = r.own_networks(out)
+        self.assertIn('93.184.216.34/32', nets)
+        self.assertNotIn('93.184.216.0/22', nets)
+        self.assertIn('172.17.0.0/16', nets)
+        self.assertIn('10.100.10.0/24', nets)
+        self.assertIn('127.0.0.0/8', nets)
+        self.assertNotIn('10.0.0.0/8', r.ALWAYS4)
+
+    def test_allowlist_fallback(self):
+        import cs_restrict as r
+        d = tempfile.mkdtemp()
+        try:
+            with mock.patch.object(r, 'ALLOW_CACHE', os.path.join(d, 'a.json')), mock.patch.object(r.core, 'installed', return_value=True):
+                with mock.patch.object(r.core, 'allowlist_items', return_value=[{'value': '198.51.100.7'}]):
+                    self.assertEqual(r.current_allowlist(), ['198.51.100.7'])
+                with mock.patch.object(r.core, 'allowlist_items', return_value=None):
+                    self.assertEqual(r.current_allowlist(), ['198.51.100.7'])
+            with mock.patch.object(r, 'ALLOW_CACHE', os.path.join(d, 'none.json')), mock.patch.object(r.core, 'installed', return_value=True), \
+                    mock.patch.object(r.core, 'allowlist_items', return_value=None):
+                self.assertIsNone(r.current_allowlist())
+        finally:
+            shutil.rmtree(d)
+
+    def test_critical_ssh_port(self):
+        import cs_restrict as r
+        import cs_services
+        with mock.patch.object(cs_services, 'ssh_ports', return_value=[2222]), mock.patch.object(r, 'panel_port', return_value=41645):
+            self.assertEqual(r.critical_ports(), {22, 2222, 41645})

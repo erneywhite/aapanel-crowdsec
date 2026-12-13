@@ -57,11 +57,11 @@ def title(svc):
 IP = r'([0-9a-fA-F.:]+)'
 LOGIN_RULES = {
     'ssh': [
-        (re.compile(r'sshd\[\d+\]: Accepted (\S+) for (\S+) from ' + IP + r' port'), True, ('method', 'user', 'ip')),
+        (re.compile(r'sshd(?:-session)?\[\d+\]: Accepted (\S+) for (\S+) from ' + IP + r' port'), True, ('method', 'user', 'ip')),
         # «Failed ... for invalid user» дублирует строку «Invalid user», её не считаем
-        (re.compile(r'sshd\[\d+\]: Failed (\S+) for (?!invalid user )(\S+) from ' + IP + r' port'), False, ('method', 'user', 'ip')),
-        (re.compile(r'sshd\[\d+\]: Invalid user (\S*) from ' + IP + r' port'), False, ('user', 'ip')),
-        (re.compile(r'sshd\[\d+\]: Connection closed by authenticating user (\S+) ' + IP + r' port \d+ \[preauth\]'), False, ('user', 'ip')),
+        (re.compile(r'sshd(?:-session)?\[\d+\]: Failed (\S+) for (?!invalid user )(\S+) from ' + IP + r' port'), False, ('method', 'user', 'ip')),
+        (re.compile(r'sshd(?:-session)?\[\d+\]: Invalid user (\S*) from ' + IP + r' port'), False, ('user', 'ip')),
+        (re.compile(r'sshd(?:-session)?\[\d+\]: Connection closed by authenticating user (\S+) ' + IP + r' port \d+ \[preauth\]'), False, ('user', 'ip')),
     ],
     'ftp': [
         (re.compile(r'pure-ftpd(?:\[\d+\])?: \(\S*?@' + IP + r'\) \[INFO\] (\S+) is now logged in'), True, ('ip', 'user')),
@@ -646,9 +646,6 @@ def rule_settings():
     """{служба: {'attempts', 'minutes', 'duration'}} — условие «N отказов за M минут -> бан на срок»."""
     return dict(core.load_settings().get('service_rules') or {})
 
-
-def ban_settings():
-    return {k: v.get('duration', '') for k, v in rule_settings().items()}
 
 
 def check_rule(service_id, data):

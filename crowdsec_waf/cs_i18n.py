@@ -195,6 +195,13 @@ EN = {
     '🌍 Страны: %s': '🌍 Countries: %s',
     '🧱 AppSec заблокировал: %d': '🧱 Blocked by AppSec: %d',
     # cs_services
+    'Файл правил повреждён или не той версии': 'The rules file is damaged or from another version',
+    'Баунсер в nginx не работает: без него забаненные попадут на сайты без проверки. Сначала подключите его на «Статусе».': 'The nginx bouncer is not working: without it banned addresses would reach the sites unchecked. Connect it on the Status tab first.',
+    'Внимание: сайтов без защиты %d, на них забаненные попадут без проверки': 'Warning: %d sites are unprotected, banned addresses will reach them unchecked',
+    'Порт 8080 занят, и свободного порта для Local API CrowdSec не нашлось (8081–8099)': 'Port 8080 is busy and no free port for the CrowdSec Local API was found (8081–8099)',
+    'Порт 8080 занят другой программой, Local API CrowdSec будет слушать 127.0.0.1:%d': 'Port 8080 is taken by another program, the CrowdSec Local API will listen on 127.0.0.1:%d',
+    'Порт 7422 занят, и свободного порта для AppSec не нашлось': 'Port 7422 is busy and no free port for AppSec was found',
+    'Порт 7422 занят (%s), AppSec будет слушать %s': 'Port 7422 is busy (%s), AppSec will listen on %s',
     'Firewall-баунсер возвращён в обычный режим: забаненные снова отрезаны на всех портах': 'The firewall bouncer is back in normal mode: banned addresses are cut off on all ports again',
     'Обновляю файлы защищённых сайтов: %d': 'Updating the files of protected sites: %d',
     'Сначала включите firewall-баунсер': 'Turn on the firewall bouncer first',

@@ -30,7 +30,8 @@ BOUNCER_CONF = '/etc/crowdsec/bouncers/aapanel-nginx.conf'
 BOUNCER_NAME = 'aapanel-nginx'
 BACKUP_DIR = os.path.join(core.DATA_DIR, 'nginx-backup')
 INIT_STATE = LUA_HOME + '/init-state'
-APPSEC_URL = 'http://127.0.0.1:7422'
+def appsec_url():
+    return 'http://' + core.appsec_listen()
 MARK = '# Managed by the aaPanel CrowdSec WAF plugin. Changes here will be overwritten.'
 
 SITE_RE = re.compile(r'^[A-Za-z0-9_.-]{1,128}$')
@@ -178,7 +179,7 @@ def render_bouncer_conf(api_key, appsec_url='', captcha=None):
     return '\n'.join([
         MARK,
         'ENABLED=true',
-        'API_URL=http://127.0.0.1:8080',
+        'API_URL=' + core.lapi_url(),
         'API_KEY=' + api_key,
         'CACHE_EXPIRATION=1',
         'BOUNCING_ON_TYPE=all',
@@ -348,7 +349,9 @@ def _csp_value(value, on):
         return value
     parts = [p.strip() for p in value.split(';') if p.strip()]
     names = [p.split()[0].lower() for p in parts]
-    default = parts[names.index('default-src')].split()[1:] if 'default-src' in names else ["'self'"]
+    # без default-src отсутствующая директива ничего не ограничивает: её не добавляем, иначе сайт потерял бы
+    # свои внешние скрипты и фреймы. Тогда и капче ничего не мешает
+    default = parts[names.index('default-src')].split()[1:] if 'default-src' in names else None
     if default == ["'none'"]:
         default = []
     for d in ('script-src', 'frame-src'):
@@ -356,7 +359,7 @@ def _csp_value(value, on):
             i = names.index(d)
             vals = [v for v in parts[i].split()[1:] if v != "'none'"]
             parts[i] = ' '.join([d] + vals + [CSP_VAR])
-        else:
+        elif default is not None:
             parts.append(' '.join([d] + default + [CSP_VAR]))
             names.append(d)
     return '; '.join(parts)
@@ -392,9 +395,6 @@ def refresh_sites():
                 changes[path] = text
     return changes
 
-
-def protected_sites():
-    return [s['site'] for s in list_sites() if s['protected']]
 
 
 def disconnect():

@@ -471,7 +471,7 @@ def appsec_acquis_text(crs, custom=False):
     configs = ['crowdsecurity/appsec-default'] + (['crowdsecurity/crs'] if crs else []) + \
         ([APPSEC_CONFIG_NAME] if custom else [])
     return ('# aaPanel CrowdSec WAF: AppSec component, the nginx bouncer forwards requests here\n'
-            'source: appsec\nlisten_addr: 127.0.0.1:7422\nappsec_configs:\n'
+            'source: appsec\nlisten_addr: %s\nappsec_configs:\n' % core.appsec_listen()
             + ''.join('  - %s\n' % c for c in configs)
             + 'labels:\n  type: appsec\n')
 

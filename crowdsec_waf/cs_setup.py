@@ -231,6 +231,9 @@ def key_fingerprint(path):
     code, out, err = core.run(['gpg', '--show-keys', '--with-colons', path], timeout=30)
     if code != 0:
         raise StepError('gpg: ' + (err or out).strip()[-300:])
+    # в файле должен быть ровно один ключ; первый fpr — отпечаток основного ключа, следом идут подключи
+    if sum(1 for l in out.splitlines() if l.startswith('pub:')) != 1:
+        return ''
     for line in out.splitlines():
         if line.startswith('fpr:'):
             return line.split(':')[9]
@@ -274,12 +277,58 @@ def ensure_crowdsec():
     # списки обновляем только для нашего репозитория: так быстрее и чужие сломанные репозитории не мешают
     sh(['apt-get', 'update', '-o', 'Dir::Etc::sourcelist=' + SOURCE_LIST,
         '-o', 'Dir::Etc::sourceparts=-', '-o', 'APT::Get::List-Cleanup=0'], 300)
+    choose_lapi_port()
     say(_('Устанавливаю CrowdSec'))
     sh(['apt-get', 'install', '-y'] + APT_OPTS + ['crowdsec'], 900)
+    sync_lapi_credentials()
     ver = core.version()
     if not ver or ver < core.MIN_VERSION:
         raise StepError(_('После установки версия CrowdSec %s, нужна не ниже %s',
                           '.'.join(map(str, ver or ())) or '-', '.'.join(map(str, core.MIN_VERSION))))
+
+
+LAPI_LOCAL = '/etc/crowdsec/config.yaml.local'
+LAPI_CREDENTIALS = '/etc/crowdsec/local_api_credentials.yaml'
+
+
+def choose_lapi_port():
+    """До установки CrowdSec: если 8080 уже занят (Tomcat, Java, Docker), Local API переносится на свободный
+    порт через config.yaml.local, иначе CrowdSec просто не стартует."""
+    if os.path.exists(LAPI_LOCAL) or core.port_owner(8080) is None:
+        return
+    port = core.free_port(8081, 8100)
+    if not port:
+        raise StepError(_('Порт 8080 занят, и свободного порта для Local API CrowdSec не нашлось (8081–8099)'))
+    os.makedirs(os.path.dirname(LAPI_LOCAL), exist_ok=True)
+    core.write_atomic(LAPI_LOCAL, '# aaPanel CrowdSec WAF: port 8080 was busy\napi:\n  server:\n    listen_uri: 127.0.0.1:%d\n' % port)
+    say(_('Порт 8080 занят другой программой, Local API CrowdSec будет слушать 127.0.0.1:%d', port))
+
+
+def sync_lapi_credentials():
+    """Учётные данные агента и firewall-баунсера должны смотреть на тот же адрес, что и Local API."""
+    url = core.lapi_url() + '/'
+    for path, key in ((LAPI_CREDENTIALS, 'url'), (firewall.CONFIG, 'api_url')):
+        text = core.read(path)
+        if not text:
+            continue
+        new = re.sub(r'^(%s:\s*).*$' % key, r'\g<1>' + url, text, count=1, flags=re.M)
+        if new != text:
+            core.write_atomic(path, new, 0o600)
+
+
+def choose_appsec_port(settings):
+    """AppSec слушает 7422; если порт занят не CrowdSec, берём свободный и запоминаем в настройках."""
+    if settings.get('appsec_listen'):
+        return
+    owner = core.port_owner(7422)
+    if owner is None or 'crowdsec' in owner:
+        return
+    port = core.free_port(7423, 7450)
+    if not port:
+        raise StepError(_('Порт 7422 занят, и свободного порта для AppSec не нашлось'))
+    settings['appsec_listen'] = '127.0.0.1:%d' % port
+    core.save_settings(settings)
+    say(_('Порт 7422 занят (%s), AppSec будет слушать %s', owner or '?', settings['appsec_listen']))
 
 
 def wait_lapi(seconds=90):
@@ -316,12 +365,13 @@ def configure_appsec(settings):
     """Коллекции AppSec и все файлы правил плагина (профили, исключения, appsec-config, acquis)."""
     if settings.get('appsec'):
         ensure_collections(APPSEC_COLLECTIONS + ([CRS_COLLECTION] if settings.get('crs') else []))
+        choose_appsec_port(settings)
     say(_('Записываю правила плагина и проверяю их через crowdsec -t'))
     rules.apply(rules.build_changes(settings), reload=False)
 
 
 def ensure_bouncer(settings):
-    appsec_url = nginx.APPSEC_URL if settings.get('appsec') else ''
+    appsec_url = nginx.appsec_url() if settings.get('appsec') else ''
     conf = nginx.bouncer_conf()
     key = conf.get('API_KEY', '')
     registered = set()
@@ -466,6 +516,20 @@ def apply_appsec():
     say(_('AppSec включён') if settings.get('appsec') else _('AppSec выключен'))
 
 
+def uninstall_fallback(changes):
+    """Аварийная уборка, когда nginx -t не проходит: удаляем только то, что плагин хотел удалить (свои
+    файлы), а то, что он хотел переписать (конфиги сайтов), переписываем. Удалять чужие файлы нельзя."""
+    for path, text in changes.items():
+        try:
+            if text is None:
+                if os.path.exists(path):
+                    os.remove(path)
+            elif os.path.exists(path):
+                core.write_atomic(path, text, 0o644)
+        except OSError as e:
+            say(str(e))
+
+
 def uninstall():
     """При удалении плагина: убрать баунсер из nginx и его регистрацию. Сам CrowdSec остаётся:
     им могут пользоваться и без плагина, а удалить пакет можно одной командой apt."""
@@ -479,18 +543,20 @@ def uninstall():
         try:
             nginx.apply(changes)
         except core.CsError as e:
-            # nginx -t не прошёл и до нас: удаляем свои файлы всё равно, иначе после удаления
-            # Lua-библиотек они точно сломали бы nginx
+            # nginx -t не прошёл и до нас: свои файлы убираем всё равно (после удаления Lua-библиотек они
+            # сломали бы nginx), а конфиги сайтов не удаляем, только возвращаем им строку CSP без переменной
             say(str(e))
-            for path in changes:
-                if os.path.exists(path):
-                    os.remove(path)
+            uninstall_fallback(changes)
     if core.installed():
         core.run([core.CSCLI, 'bouncers', 'delete', nginx.BOUNCER_NAME], 60)
         # правила плагина: исходные профили назад, свои исключения и appsec-config убираем
         changes = {rules.PARSER: None, rules.APPSEC_CONFIG: None, rules.APPSEC_ACQUIS: None}
         import cs_services
         for path in glob.glob(os.path.join(cs_services.SCENARIO_DIR, cs_services.SCENARIO_PREFIX + '*.yaml')):
+            changes[path] = None
+        # ловушка и свои правила AppSec: без плагина их нечем выключить, а ловушка продолжала бы банить
+        changes[rules.TRAP_FILE] = None
+        for path in glob.glob(os.path.join(rules.CUSTOM_DIR, rules.CUSTOM_PREFIX + '*.yaml')):
             changes[path] = None
         if os.path.exists(rules.PROFILES_ORIGINAL):
             changes[rules.PROFILES] = core.read(rules.PROFILES_ORIGINAL)
@@ -556,6 +622,7 @@ def install_firewall():
     if not firewall.installed():
         raise StepError(_('Пакет %s не установился', firewall.PACKAGE))
     firewall.write_hooks(bool(fw.get('forward')))
+    sync_lapi_credentials()
     say(_('Хуки nftables: %s', 'input, forward' if fw.get('forward') else 'input'))
     firewall.enable(True)
     time.sleep(12)  # первая выгрузка решений из LAPI

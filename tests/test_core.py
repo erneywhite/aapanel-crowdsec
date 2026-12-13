@@ -1,8 +1,11 @@
 # Разбор ввода и вывода cscli без CrowdSec: python -m unittest discover -s tests
 import os
+import shutil
+import tempfile
 import sys
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'crowdsec_waf'))
@@ -228,3 +231,45 @@ class Watchdog(unittest.TestCase):
         self.assertTrue(self.w.check_chat('-1001234567890'))
         self.assertTrue(self.w.check_chat('@my_channel'))
         self.assertFalse(self.w.check_chat('hello world'))
+
+
+class UninstallFallback(unittest.TestCase):
+
+    def test_keeps_site_configs(self):
+        import cs_setup
+        d = tempfile.mkdtemp()
+        try:
+            ours, site = os.path.join(d, 'crowdsec_waf.conf'), os.path.join(d, 'site.conf')
+            for p in (ours, site):
+                open(p, 'w').write('old')
+            cs_setup.uninstall_fallback({ours: None, site: 'restored', os.path.join(d, 'gone.conf'): 'x'})
+            self.assertFalse(os.path.exists(ours))
+            self.assertEqual(open(site).read(), 'restored')
+            self.assertFalse(os.path.exists(os.path.join(d, 'gone.conf')))
+        finally:
+            shutil.rmtree(d)
+
+
+class Secrets(unittest.TestCase):
+
+    def test_public_settings(self):
+        s = core.public_settings({'notify': {'tg_token': '1:AA', 'tg_chat': '5'}, 'captcha': {'secret_key': 'x', 'site_key': 'y'},
+                                  'bans': {'duration': '4h'}})
+        self.assertEqual(s['notify'], {'tg_chat': '5'})
+        self.assertEqual(s['captcha'], {'site_key': 'y'})
+        self.assertEqual(s['bans'], {'duration': '4h'})
+
+
+class Endpoints(unittest.TestCase):
+
+    def test_lapi_listen(self):
+        cfg = 'api:\n  client:\n    credentials_path: x\n  server:\n    listen_uri: 127.0.0.1:8080\n'
+        self.assertEqual(core.lapi_listen(['', cfg]), '127.0.0.1:8080')
+        self.assertEqual(core.lapi_listen(['api:\n  server:\n    listen_uri: 127.0.0.1:8083\n', cfg]), '127.0.0.1:8083')
+        self.assertEqual(core.lapi_listen(['', '']), core.LAPI_DEFAULT)
+
+    def test_service_state_absent(self):
+        with mock.patch.object(core, 'run', side_effect=[(3, 'inactive\n', ''), (0, 'not-found\n', '')]):
+            self.assertEqual(core.service_state('postfix'), 'absent')
+        with mock.patch.object(core, 'run', side_effect=[(3, 'inactive\n', ''), (0, 'loaded\n', '')]):
+            self.assertEqual(core.service_state('postfix'), 'inactive')

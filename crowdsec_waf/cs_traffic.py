@@ -34,12 +34,12 @@ VHOST_DIR = '/www/server/panel/vhost/nginx'
 LOG_DIR = '/www/wwwlogs'
 RETENTION_DAYS = 31
 INITIAL_BYTES = 32 * 1024 * 1024     # первый проход по логу: только хвост
-MAX_BYTES_PER_RUN = 256 * 1024 * 1024  # за один запуск с одного файла, остальное в следующий раз
+MAX_BYTES_PER_RUN = 64 * 1024 * 1024  # за один запуск с одного файла, остальное в следующий раз
 TOP_KEEP = 100                       # сколько строк топа хранить за прошедшие дни
 SCAN_MIN_HITS = 20                   # с какого числа запросов за сутки оцениваем долю ошибок
 SCAN_ERROR_SHARE = 0.8               # доля ответов 4xx/5xx, после которой «человек» считается сканером
 FLAG_DAYS = 2                        # сколько суток помеченный адрес сразу считается ботом
-LAPI_URL = 'http://127.0.0.1:8080/v1/decisions?ip=%s'
+
 
 CLASSES = ('human', 'bot', 'service')
 
@@ -411,18 +411,44 @@ def lapi_key():
     return cs_nginx.bouncer_conf().get('API_KEY', '')
 
 
-def crowdsec_knows(ip, key, timeout=2):
-    """Есть ли у CrowdSec решение на этот IP (свой бан, блоклист сообщества). None, если LAPI недоступен."""
+def decision_index(key, timeout=20):
+    """Все решения LAPI одним запросом: множество адресов и список подсетей. Раньше на каждый «человеческий»
+    адрес шёл отдельный запрос, при большом трафике это тысячи запросов каждые 10 минут. None — LAPI недоступен.
+    Не stream: поток решений привязан к баунсеру, и чужой опрос сбил бы ему отметку последней выгрузки."""
+    import ipaddress
     import json
     import urllib.request
-    # User-Agent в формате баунсера «имя/vВерсия»: на другой формат LAPI пишет warning на каждый запрос
-    req = urllib.request.Request(LAPI_URL % ip, headers={'X-Api-Key': key, 'User-Agent': 'crowdsec-aapanel-nginx/v1'})
+    req = urllib.request.Request(core.lapi_url() + '/v1/decisions', headers={'X-Api-Key': key, 'User-Agent': 'crowdsec-aapanel-nginx/v1'})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            data = json.loads(r.read() or b'null')
+            data = json.loads(r.read() or b'null') or []
     except Exception:
         return None
-    return bool(data)
+    ips, nets = set(), []
+    for d in data:
+        v = d.get('value') or ''
+        if (d.get('scope') or '').lower() == 'range':
+            try:
+                nets.append(ipaddress.ip_network(v, strict=False))
+            except ValueError:
+                pass
+        else:
+            ips.add(v)
+    return ips, nets
+
+
+def index_has(index, ip):
+    import ipaddress
+    ips, nets = index
+    if ip in ips:
+        return True
+    if not nets:
+        return False
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return any(a.version == n.version and a in n for n in nets)
 
 
 def flag_suspicious(db, now=None, key=None, check=None):
@@ -508,13 +534,11 @@ def collect(verbose=False, live=False):
             if verbose and n:
                 print('%s: %d' % (path, n), flush=True)
         key = lapi_key() if core.installed() and not live else ''
-        cache = {}
+        index = decision_index(key) if key else None
 
         def check(ip):
-            if ip not in cache:
-                cache[ip] = crowdsec_knows(ip, key) if key else None
-            return cache[ip]
-        for ip, reason in flag_suspicious(db, key=key, check=check if key else None):
+            return index_has(index, ip)
+        for ip, reason in flag_suspicious(db, key=key, check=check if index else None):
             if verbose:
                 print('-> bot: %s (%s)' % (ip, reason), flush=True)
         prune(db)
