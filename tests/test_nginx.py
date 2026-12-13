@@ -433,6 +433,10 @@ class Geo(unittest.TestCase):
     def test_cf_with_proxies(self):
         with self.assertRaises(core.CsError):
             nginx.check_real_ip({'cloudflare': True, 'proxies': ['10.0.0.5'], 'header': 'CF-Connecting-IP'})
+        for h in ('X-Real-IP', 'True-Client-IP'):
+            with self.assertRaises(core.CsError):
+                nginx.check_real_ip({'cloudflare': True, 'header': h})
+        self.assertEqual(nginx.check_real_ip({'proxies': ['10.0.0.5'], 'header': 'X-Real-IP'})['header'], 'X-Real-IP')
         self.assertEqual(nginx.check_real_ip({'cloudflare': True, 'proxies': ['10.0.0.5'], 'header': 'X-Forwarded-For'})['header'], 'X-Forwarded-For')
 
 

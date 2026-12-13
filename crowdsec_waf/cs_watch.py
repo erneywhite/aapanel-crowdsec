@@ -165,7 +165,10 @@ def restrict_check():
     import cs_restrict
     import cs_geo
     if cs_geo.stale():
-        cs_geo.spawn_build()  # базы GeoLite обновились или выбор поменялся: собрать подсети заново
+        try:
+            cs_geo.spawn_build()  # базы GeoLite обновились или выбор поменялся: собрать подсети заново
+        except core.CsError:
+            pass  # сборку уже запустило окно: следующий проход проверит снова
     st = cs_restrict.settings()
     geo4, geo6 = cs_geo.ranges()
     # таблица нужна, только когда в ней есть что применять (подсети стран могут ещё собираться)

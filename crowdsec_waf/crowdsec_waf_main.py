@@ -419,7 +419,11 @@ class crowdsec_waf_main:
         core.save_settings(settings)
         if cfg['countries'] or cfg['asns']:
             if geo.cached(cfg) is None:
-                geo.spawn_build()
+                try:
+                    geo.spawn_build()
+                except core.CsError:
+                    if not geo.running():
+                        raise
             else:
                 restrict.apply()
         else:

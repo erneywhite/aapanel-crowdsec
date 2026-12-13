@@ -8,6 +8,7 @@
 
 Порты Docker идут через forward, мимо input: их закрывает отдельная цепочка forward по исходному порту из conntrack.
 """
+import hashlib
 import ipaddress
 import json
 import os
@@ -272,11 +273,22 @@ def proxy_sources():
 
 def dropped():
     """Сколько пакетов отброшено правилами с момента их последней сборки."""
-    # -t: без элементов наборов, иначе вывод на десятки тысяч строк
-    code, out, __ = core.run(['nft', '-t', 'list', 'table', 'inet', TABLE], 20)
-    if code != 0:
-        return None
-    return sum(int(x) for x in re.findall(r'counter packets (\d+)', out))
+    # только цепочки: в выводе таблицы были бы все элементы наборов (nft -t есть не во всех версиях)
+    total, found = 0, False
+    for chain in ('input', 'forward'):
+        code, out, __ = core.run(['nft', 'list', 'chain', 'inet', TABLE, chain], 20)
+        if code == 0:
+            found = True
+            total += sum(int(x) for x in re.findall(r'counter packets (\d+)', out))
+    return total if found else None
+
+
+def _load_state():
+    try:
+        with open(STATE_FILE, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
 
 
 def needs_rebuild():
@@ -294,8 +306,8 @@ def needs_rebuild():
 
 
 def table_exists(table=TABLE):
-    code, __, __ = core.run(['nft', '-t', 'list', 'table', 'inet', table], 20)
-    return code == 0
+    code, out, __ = core.run(['nft', 'list', 'tables'], 20)
+    return code == 0 and ('table inet %s' % table) in out.splitlines()
 
 
 def remove(table=None):
@@ -333,7 +345,12 @@ def apply(ports=None, closed=None):
         remove(TABLE)
     if geo4 or geo6:
         s4, s6 = allow_entries(allow + proxy_sources(), own)
-        _nft_load(render_geo(geo4, geo6, s4, s6), 180)
+        text = render_geo(geo4, geo6, s4, s6)
+        digest = hashlib.sha1(text.encode()).hexdigest()
+        # тот же набор уже загружен: не перегружаем сотни тысяч подсетей на каждую правку белого списка
+        if digest != _load_state().get('geo_hash') or not table_exists(GEO_TABLE):
+            _nft_load(text, 180)
+        state['geo_hash'] = digest
     else:
         remove(GEO_TABLE)
     try:

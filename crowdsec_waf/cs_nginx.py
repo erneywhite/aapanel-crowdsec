@@ -118,6 +118,9 @@ def check_real_ip(data):
     header = data.get('header') or 'CF-Connecting-IP'
     if header not in REAL_IP_HEADERS:
         raise NginxError(_('Неизвестный заголовок: %s', header))
+    if data.get('cloudflare') and header not in ('CF-Connecting-IP', 'X-Forwarded-For'):
+        # X-Real-IP и True-Client-IP Cloudflare не вычищает (второй ставит только на Enterprise): их подделает любой
+        raise NginxError(_('С Cloudflare подходят только CF-Connecting-IP и X-Forwarded-For'))
     if data.get('cloudflare') and proxies and header == 'CF-Connecting-IP':
         # свой балансировщик CF-Connecting-IP обычно не вычищает: клиент подставил бы любой адрес
         raise NginxError(_('С Cloudflare и своими прокси вместе выберите X-Forwarded-For: его Cloudflare тоже передаёт, а CF-Connecting-IP через свой прокси можно подделать'))

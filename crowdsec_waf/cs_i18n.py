@@ -193,6 +193,7 @@ EN = {
     '🌍 Страны: %s': '🌍 Countries: %s',
     '🧱 AppSec заблокировал: %d': '🧱 Blocked by AppSec: %d',
     # cs_services
+    'С Cloudflare подходят только CF-Connecting-IP и X-Forwarded-For': 'With Cloudflare only CF-Connecting-IP and X-Forwarded-For are safe',
     'С Cloudflare и своими прокси вместе выберите X-Forwarded-For: его Cloudflare тоже передаёт, а CF-Connecting-IP через свой прокси можно подделать': 'With both Cloudflare and your own proxies choose X-Forwarded-For: Cloudflare sends it too, while CF-Connecting-IP can be forged through your own proxy',
     'Слишком много подсетей (%d), выберите меньше стран': 'Too many subnets (%d), choose fewer countries',
     'Не удалось запустить сборку подсетей: %s': 'Could not start collecting subnets: %s',
