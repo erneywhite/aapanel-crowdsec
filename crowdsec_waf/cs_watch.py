@@ -279,13 +279,16 @@ def check(now=None):
             alerts = core.cscli_json(['alerts', 'list', '--since', '1h', '-l', '0'], 60) or []
         except core.CsError:
             alerts = []
-        if len(alerts) >= int(s['surge']) and now - int(st.get('surge_at', 0)) >= 3600:
+        # атака = пара «адрес + сценарий»: AppSec пишет алерт на каждый отклонённый запрос, и один сканер
+        # за пару секунд дал бы сотню «атак», хотя его уже забанили
+        pairs = {((a.get('source') or {}).get('ip') or (a.get('source') or {}).get('range'), a.get('scenario')) for a in alerts}
+        if len(pairs) >= int(s['surge']) and now - int(st.get('surge_at', 0)) >= 3600:
             top = {}
-            for a in alerts:
-                top[a.get('scenario')] = top.get(a.get('scenario'), 0) + 1
+            for __, scen in pairs:
+                top[scen] = top.get(scen, 0) + 1
             first = sorted(top.items(), key=lambda x: -x[1])[:5]
-            ips = len({(a.get('source') or {}).get('ip') for a in alerts} - {None})
-            msgs.append(block('⚠️', _('Всплеск атак'), [_('За последний час: %d с %d адресов', len(alerts), ips)],
+            ips = len({ip for ip, __ in pairs} - {None})
+            msgs.append(block('⚠️', _('Всплеск атак'), [_('За последний час: %d с %d адресов', len(pairs), ips)],
                               first, _('Чаще всего:')))
             st['surge_at'] = now
 

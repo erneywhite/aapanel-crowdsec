@@ -244,7 +244,12 @@ function stream:stream_query_process(res, bouncing_on_type)
       end
 
       local key, _ = utils.item_to_string(decision.value, decision.scope)
-      if key ~= nil then
+      -- aapanel-crowdsec: на адрес хранится одно решение. Удаляем запись, только если в ней решение
+      -- того же типа: истёкшая капча не должна стирать действующий бан того же адреса.
+      local held = key ~= nil and stream.cache:get("decision_cache/" .. key) or nil
+      if held ~= nil and decision.type ~= nil and string.sub(held, 1, #decision.type + 1) ~= decision.type .. "/" then
+        key = nil
+      elseif key ~= nil then
         self:delete(key)
       else
         ngx.log(ngx.WARN, "[Crowdsec] Failed to parse decision value for deletion: " .. tostring(decision.value) .. " with scope: " .. tostring(decision.scope))
@@ -253,7 +258,9 @@ function stream:stream_query_process(res, bouncing_on_type)
       if decision.type == "captcha" then
         stream.cache:delete("captcha_" .. decision.value)
       end
-      if key ~= nil then
+      if key == nil and held ~= nil then
+        -- запись другого типа оставлена намеренно, см. выше
+      elseif key ~= nil then
         local cache_value = stream.cache:get(key)
         if cache_value ~= nil then
           stream.cache:delete(key)
@@ -283,7 +290,13 @@ function stream:stream_query_process(res, bouncing_on_type)
           ngx.log(ngx.ERR, "[Crowdsec] failed to parse ban duration '" .. decision.duration .. "' : " .. err)
         end
         local key, ip_type = utils.item_to_string(decision.value, decision.scope)
-        if key ~= nil and ip_type ~= nil then
+        -- aapanel-crowdsec: бан сильнее капчи. Капча, пришедшая после бана того же адреса, его не заменяет.
+        local held = key ~= nil and stream.cache:get("decision_cache/" .. key) or nil
+        if held ~= nil and string.sub(held, 1, 4) == "ban/" and decision.type ~= "ban" then
+          key = nil
+          ip_type = nil
+          ngx.log(ngx.DEBUG, "Keeping ban for " .. tostring(decision.value) .. ", ignoring " .. tostring(decision.type))
+        elseif key ~= nil and ip_type ~= nil then
           local succ, err, forcible = self:set(key, decision.type .. "/" .. decision.origin .. "/" .. ip_type, ttl, 0) -- 0 means the it's a true remediation decision
           ngx.log(ngx.DEBUG, "Adding '" .. key .. "' in cache for '" .. tostring(ttl) .. "' seconds " .. decision.type .. "/" .. decision.origin .. "/" .. ip_type) -- debug
           if not succ then

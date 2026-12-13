@@ -13,3 +13,6 @@ Local changes to lua-cs-bouncer v1.0.19:
 - plugins/crowdsec/captcha.lua: sets the nginx variable $csw_captcha_src to the captcha provider's origins,
   so the site's CSP line lets the widget in on the captcha page only.
 - crowdsec.lua: serves those files before recording the captcha "return to" URI.
+- plugins/crowdsec/stream.lua: one decision per address is cached, so a ban is never replaced by a captcha
+  for the same address, and deleting a decision removes the cache entry only when the entry has the same type
+  (an expired captcha no longer wipes an active ban).

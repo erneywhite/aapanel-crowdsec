@@ -650,6 +650,7 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
   var LANG = 'ru';
 
   var EN = {
+    'запрос отклонён': 'request rejected',
     'последняя': 'latest',
     'обновить до {v}': 'upgrade to {v}',
     'Обновить CrowdSec и firewall-баунсер до новых версий? Службы перезапустятся, защита прервётся на несколько секунд.': 'Upgrade CrowdSec and the firewall bouncer to the new versions? The services restart and protection pauses for a few seconds.',
@@ -2156,6 +2157,30 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     return 'logs';
   }
 
+  // Одинаковые атаки (тот же адрес, сценарий и решение в одну минуту) — одной строкой «×N»:
+  // AppSec пишет отдельную атаку на каждый заблокированный запрос, и сканер за секунду даёт десятки строк
+  function collapseAlerts(list, kindOf) {
+    var out = [], seen = {};
+    list.forEach(function (a) {
+      // сканер чередует сценарии, поэтому сравниваем со всеми строками той же минуты, а не с соседней
+      var key = [a.ip || a.range, a.scenario, a.decision_type || '', kindOf(a), Math.floor(parseTime(a.created_at) / 60)].join('|');
+      var prev = seen[key];
+      if (prev) {
+        prev._times++;
+        prev._events += +a.events || 0;
+        return;
+      }
+      out.push(seen[key] = $.extend({}, a, { _times: 1, _events: +a.events || 0 }));
+    });
+    return out;
+  }
+  // решение по атаке: у атаки AppSec без бана сам запрос уже отклонён, «нет» тут вводило бы в заблуждение
+  function alertDecision(a, isWaf) {
+    if (a.decision_type) return typeChip(a.decision_type);
+    return '<span class="csw-muted">' + esc(isWaf ? t('запрос отклонён') : t('нет')) + '</span>';
+  }
+  function timesBadge(a) { return a._times > 1 ? ' <span class="csw-chip">×' + a._times + '</span>' : ''; }
+
   function renderAlerts() {
     var list = state.alerts || [];
     var q = ($('#csw-alert-q').val() || '').toLowerCase().trim(), kind = state.alertKind || 'all';
@@ -2167,11 +2192,11 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
     if (state.alertGroup && state.alertGroup !== 'list') { $('#csw-alerts').html(alertGroups(list, state.alertGroup)); return; }
     var html = '<div class="csw-scroll"><table class="csw-table"><thead><tr><th>' + esc(t('Время')) + '</th><th>' + esc(t('IP')) + '</th><th>' + esc(t('Страна')) +
       '</th><th>' + esc(t('Сценарий')) + '</th><th>' + esc(t('Событий')) + '</th><th>' + esc(t('Решение')) + '</th><th></th></tr></thead><tbody>';
-    list.forEach(function (a) {
+    collapseAlerts(list, alertKind).forEach(function (a) {
       var k = alertKind(a);
       html += '<tr class="click" data-alert="' + esc(a.id) + '"><td class="csw-muted">' + esc(fmtTime(parseTime(a.created_at))) + '</td><td class="mono">' + (a.ip ? '<span class="csw-ipl" data-ip="' + esc(a.ip) + '">' + esc(a.ip) + '</span>' : esc(a.range)) +
         '</td><td>' + esc(a.country) + (a.as_name ? ' <span class="csw-muted">' + esc(a.as_name) + '</span>' : '') + '</td><td>' + esc(a.scenario) +
-        (k === 'waf' ? ' <span class="csw-chip bad">WAF</span>' : '') + '</td><td class="num">' + esc(a.events) + '</td><td>' + (a.decision_type ? typeChip(a.decision_type) : '<span class="csw-muted">' + esc(t('нет')) + '</span>') +
+        (k === 'waf' ? ' <span class="csw-chip bad">WAF</span>' : '') + timesBadge(a) + '</td><td class="num">' + esc(a._events) + '</td><td>' + alertDecision(a, k === 'waf') +
         '</td><td class="act">' + (a.ip ? '<button class="csw-btn sm" data-act="alert-ban" data-ip="' + esc(a.ip) + '">' + esc(t('Заблокировать')) + '</button>' +
         '<button class="csw-btn sm" data-act="alert-allow" data-ip="' + esc(a.ip) + '">' + esc(t('В белый список')) + '</button>' : '') + '</td></tr>';
     });
@@ -2550,9 +2575,9 @@ html.dark .csw{--c-human:#338ced;--c-bot:#e76624;--c-service:#00a888}
       if (!d.alerts.length) html += '<div class="csw-muted">' + esc(t('Атак от этого адреса нет')) + '</div>';
       else {
         html += '<div class="csw-scroll"><table class="csw-table"><tbody>';
-        d.alerts.forEach(function (a) {
+        collapseAlerts(d.alerts, function (a) { return a.kind; }).forEach(function (a) {
           html += '<tr><td class="csw-muted" style="white-space:nowrap">' + esc(fmtTime(parseTime(a.created_at))) + '</td><td>' + esc(a.scenario) +
-            (a.kind === 'waf' ? ' ' + tag(null, 'WAF') : '') + '</td><td>' + esc(t('событий: {n}', { n: a.events })) + '</td><td>' + esc(a.decision_type || t('нет')) + '</td></tr>';
+            (a.kind === 'waf' ? ' ' + tag(null, 'WAF') : '') + timesBadge(a) + '</td><td>' + esc(t('событий: {n}', { n: a._events })) + '</td><td>' + alertDecision(a, a.kind === 'waf') + '</td></tr>';
         });
         html += '</tbody></table></div>';
       }
