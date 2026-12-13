@@ -193,11 +193,13 @@ html.dark .csw{
 .csw-comp > header .csw-dot{margin:0;flex:none;background:var(--st-mute)}
 .csw-comp > header .csw-dot.ok{background:var(--st-ok)}
 .csw-kv{display:grid;grid-template-columns:110px minmax(0,1fr);gap:3px 12px;font-size:12px;margin:0}
-.csw-kv dt{color:var(--a-muted)}
+.csw-kv dt{color:var(--a-muted);font-weight:400}
 .csw-kv dd{margin:0;overflow-wrap:anywhere}
 .csw-comp .note{font-size:12px;color:var(--a-muted);margin:0}
 .csw-comp .foot{margin-top:auto;display:flex;gap:8px;padding-top:2px}
-.csw-comp .csw-switch{align-items:flex-start;font-size:12px}
+.csw-comp .csw-switch{align-items:flex-start;font-size:12px;font-weight:400}
+/* панель делает label и dt жирными: внутри карточек вес обычный */
+.csw-comp .csw-switch span{font-weight:400}
 .csw-comp .csw-switch .track{margin-top:1px}
 @media (max-width:1100px){.csw-comps{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:760px){.csw-comps,.csw-dash-grid{grid-template-columns:minmax(0,1fr)}}
