@@ -507,6 +507,15 @@ def uninstall():
     watch.remove_timer()
     restrict.remove()
     restrict.ensure_unit(False)
+    # режим страницы блокировки: drop-in баунсера вызывает файл из папки плагина, которой скоро не будет.
+    # Возвращаем баунсер в обычный режим, иначе после удаления плагина он не стартует
+    import cs_firewall
+    if cs_firewall.installed() and (cs_firewall.web_page_enabled() or os.path.exists(cs_firewall.DROPIN)):
+        try:
+            cs_firewall.set_web_page(False, False)
+            say(_('Firewall-баунсер возвращён в обычный режим: забаненные снова отрезаны на всех портах'))
+        except core.CsError as e:
+            say(str(e))
     # SSH без плагина: jail fail2ban, выключенный из окна, возвращаем; если fail2ban нет совсем,
     # SSH остаётся на CrowdSec (он и firewall-баунсер не удаляются) — говорим об этом прямо
     import cs_services

@@ -4,6 +4,12 @@ lua-cs-bouncer   v1.0.19  https://github.com/crowdsecurity/lua-cs-bouncer   (lib
 lua-resty-http   v0.18.0  https://github.com/ledgetech/lua-resty-http       (lib/resty/, BSD)
 lua-resty-string v0.19    https://github.com/openresty/lua-resty-string   (lib/resty/string.lua only, BSD)
 
-templates/ban.html comes from lua-cs-bouncer v1.0.19 (templates/ban.html).
+templates/ (ban.html, captcha.html, ban.css, ban.js, captcha.js) are the plugin's own pages, not the upstream ones.
 
-Local change: plugins/crowdsec/ban.lua fills {{ip}} {{host}} {{uri}} {{time}} in the ban page (HTML-escaped).
+Local changes to lua-cs-bouncer v1.0.19:
+- plugins/crowdsec/ban.lua: fills {{ip}} {{host}} {{uri}} {{time}} in the ban page (HTML-escaped, long paths cut)
+  and serves ban.css, ban.js, captcha.js under /csw-ban-assets/ to banned or captcha-challenged visitors,
+  so pages work under a site's strict Content-Security-Policy.
+- plugins/crowdsec/captcha.lua: sets the nginx variable $csw_captcha_src to the captcha provider's origins,
+  so the site's CSP line lets the widget in on the captcha page only.
+- crowdsec.lua: serves those files before recording the captcha "return to" URI.

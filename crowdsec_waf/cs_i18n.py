@@ -195,6 +195,7 @@ EN = {
     '🌍 Страны: %s': '🌍 Countries: %s',
     '🧱 AppSec заблокировал: %d': '🧱 Blocked by AppSec: %d',
     # cs_services
+    'Firewall-баунсер возвращён в обычный режим: забаненные снова отрезаны на всех портах': 'The firewall bouncer is back in normal mode: banned addresses are cut off on all ports again',
     'Обновляю файлы защищённых сайтов: %d': 'Updating the files of protected sites: %d',
     'Сначала включите firewall-баунсер': 'Turn on the firewall bouncer first',
     'Забаненные увидят страницу блокировки на сайтах; остальные порты закрыты для них как раньше': 'Banned addresses will see the block page on sites; other ports stay closed to them as before',
