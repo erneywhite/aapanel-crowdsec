@@ -519,7 +519,7 @@ class crowdsec_waf_main:
         if arg_bool(get, 'enabled'):
             r = services.check_rule(sid, {'attempts': arg(get, 'attempts'), 'minutes': arg(get, 'minutes'), 'duration': arg(get, 'duration')})
             rules_[sid] = r
-            msg = _('Условие сохранено: %d отказов за %d мин -> бан на %s', r['attempts'], r['minutes'], r['duration'])
+            msg = _('Условие сохранено: %s за %d мин -> бан на %s', i18n.failures(r['attempts']), r['minutes'], r['duration'])
         else:
             rules_.pop(sid, None)
             msg = _('Служба банится по общим правилам')

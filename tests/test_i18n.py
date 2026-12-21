@@ -139,6 +139,20 @@ class BackendI18n(unittest.TestCase):
             os.environ['CSW_LANG'] = 'ru'
         self.assertEqual(cs_i18n._('Блокировка снята'), 'Блокировка снята')
 
+    def test_failures_plural(self):
+        os.environ['CSW_LANG'] = 'ru'
+        cases = {1: '1 отказ', 2: '2 отказа', 3: '3 отказа', 4: '4 отказа', 5: '5 отказов', 11: '11 отказов',
+                 12: '12 отказов', 14: '14 отказов', 21: '21 отказ', 22: '22 отказа', 25: '25 отказов',
+                 100: '100 отказов', 101: '101 отказ', 111: '111 отказов'}
+        for n, want in cases.items():
+            self.assertEqual(cs_i18n.failures(n), want)
+        os.environ['CSW_LANG'] = 'en'
+        try:
+            self.assertEqual(cs_i18n.failures(1), '1 failure')
+            self.assertEqual(cs_i18n.failures(3), '3 failures')
+        finally:
+            os.environ['CSW_LANG'] = 'ru'
+
 
 class FrontendI18n(unittest.TestCase):
 

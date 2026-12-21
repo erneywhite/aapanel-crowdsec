@@ -38,6 +38,23 @@ def _(text, *args):
     return text % args if args else text
 
 
+def ru_plural(n, one, few, many):
+    """Форма слова после числа: 1 отказ, 2 отказа, 5 отказов, 11 отказов, 21 отказ."""
+    n = abs(int(n))
+    if n % 10 == 1 and n % 100 != 11:
+        return one
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return few
+    return many
+
+
+def failures(n):
+    """«3 отказа» / «3 failures» — число со словом в нужной форме."""
+    if current() == 'ru':
+        return '%d %s' % (n, ru_plural(n, 'отказ', 'отказа', 'отказов'))
+    return '%d %s' % (n, 'failure' if int(n) == 1 else 'failures')
+
+
 # Русский → английский. Ключ — строка ровно как в _() в коде.
 EN = {
     # cs_core
@@ -255,11 +272,11 @@ EN = {
     'Безопасный вход не задан: страница входа открыта всем': 'No security entrance: the login page is open to everyone',
     'Двухфакторная авторизация включена': 'Two-factor authentication is on',
     'Двухфакторная авторизация выключена': 'Two-factor authentication is off',
-    'Бан после %d отказов за %d мин': 'Ban after %d failures in %d min',
+    'Бан: %s за %d мин': 'Ban: %s in %d min',
     'Своё условие бана не задано': 'No ban condition of its own',
     'fail2ban на сервере нет: SSH и дальше охраняет CrowdSec через firewall-баунсер. Если удалите и их, поставьте fail2ban (apt install fail2ban).': 'There is no fail2ban on the server: CrowdSec keeps protecting SSH through the firewall bouncer. If you remove them too, install fail2ban (apt install fail2ban).',
     'Внимание: ни fail2ban, ни firewall-баунсера нет, перебор паролей SSH никто не блокирует. Поставьте fail2ban (apt install fail2ban) или firewall-баунсер.': 'Warning: there is neither fail2ban nor the firewall bouncer, nothing blocks SSH password guessing. Install fail2ban (apt install fail2ban) or the firewall bouncer.',
-    'Условие сохранено: %d отказов за %d мин -> бан на %s': 'Condition saved: %d failures in %d min -> ban for %s',
+    'Условие сохранено: %s за %d мин -> бан на %s': 'Condition saved: %s in %d min -> ban for %s',
     'Служба банится по общим правилам': 'The service uses the common rules',
     'Порог: число попыток и число минут': 'Threshold: a number of attempts and a number of minutes',
     'Попыток от 2 до 100, минут от 1 до 1440': 'Attempts from 2 to 100, minutes from 1 to 1440',

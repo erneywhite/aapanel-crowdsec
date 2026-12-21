@@ -13,7 +13,7 @@ import re
 import time
 
 import cs_core as core
-from cs_i18n import _
+from cs_i18n import _, failures as failures_text
 
 FAIL2BAN_OVERRIDE = '/etc/fail2ban/jail.d/zz-crowdsec-waf.local'
 MYSQL_ACQUIS = '/etc/crowdsec/acquis.d/aapanel-mysql.yaml'
@@ -509,7 +509,7 @@ def panel_chain(firewall_active):
                   'text': _('Порты открыты всем: %s', ', '.join(str(p['port']) for p in exposed)) if exposed else _('Порты только для белого списка')})
     rule = rule_settings().get('panel')
     steps.append({'key': 'rule', 'ok': True if rule else None,
-                  'text': _('Бан после %d отказов за %d мин', rule['attempts'], rule['minutes']) if rule else _('Своё условие бана не задано')})
+                  'text': _('Бан: %s за %d мин', failures_text(rule['attempts']), rule['minutes']) if rule else _('Своё условие бана не задано')})
     steps.append(firewall_step(firewall_active))
     return steps
 
